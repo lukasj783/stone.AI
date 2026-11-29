@@ -5,7 +5,7 @@ import {
   Lightbulb, List, FileText, Clapperboard, 
   Users, MountainSnow, Box, LayoutGrid, 
   ListVideo, Mic2, Music, Sparkles, 
-  Video, Mic, MonitorPlay, Scissors, 
+  Mic, MonitorPlay, Scissors,
   Type, PlaySquare, Film, UploadCloud, FolderOpen
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -49,7 +49,6 @@ const NAVIGATION = [
   {
     category: 'Production',
     items: [
-      { id: 'video_clips', label: 'Video Clips', icon: Video },
       { id: 'lip_sync', label: 'Lip Sync', icon: Mic },
       { id: 'scene_render', label: 'Scene Render', icon: MonitorPlay },
     ]
