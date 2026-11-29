@@ -80,6 +80,7 @@ from services.duration_budget import PACING_GUIDANCE, format_seconds, normalize_
 from services.gemini_client import run_gemini
 from services.project_runtime import load_project_runtime
 from services.script_config import CharacterTypeConfig, character_type_map, load_project_script_context
+from services.script_text import script_as_text
 from services.script_generation import (
     MAX_BATCH_UNITS,
     PlanError,
@@ -443,16 +444,22 @@ def _persist_script_environments(supabase: Client, project_id: str, environments
             supabase.table("environments").insert({"project_id": project_id, **values}).execute()
 
 
+SCRIPT_TEXT_LEGEND = (
+    "Script (each scene starts with \"SCENE <number>: <heading>\"; then one block per line as "
+    "\"[BLOCK TYPE] SPEAKER (delivery note) {extra facts}: text\", the speaker parts only on spoken blocks):"
+)
+
+
 def _extract_script_objects(client: replicate.Client, screenplay: dict) -> list[ExtractedObjectSchema]:
     prompt = f"""You extract explicitly supported, reusable physical objects from a screenplay.
 
-Screenplay JSON:
-{json.dumps(screenplay)}
+{SCRIPT_TEXT_LEGEND}
+{script_as_text(screenplay)}
 
 Return ONLY valid JSON in this shape:
 {{"objects":[{{"name":"", "description":null, "tags":[], "image_prompt":"", "source_scene_indexes":[]}}]}}
 
-Include only story-significant physical objects that are explicitly named or unambiguously described, such as a named weapon, letter, vehicle, device, or recurring personal item. Exclude characters, locations, generic set dressing, clothing, food, and broad groups of objects. Do not infer factual details. Merge repeated mentions into one object. `source_scene_indexes` must use the zero-based scene indexes supplied in the screenplay. `description` and `image_prompt` must contain only explicit screenplay facts; use null or an empty string when unavailable."""
+Include only story-significant physical objects that are explicitly named or unambiguously described, such as a named weapon, letter, vehicle, device, or recurring personal item. Exclude characters, locations, generic set dressing, clothing, food, and broad groups of objects. Do not infer factual details. Merge repeated mentions into one object. `source_scene_indexes` must use the number after SCENE for each scene the object appears in. `description` and `image_prompt` must contain only explicit screenplay facts; use null or an empty string when unavailable."""
     parsed = _parse_json_object(_run_gemini(client, prompt, thinking_level="low", label="extract_objects"))
     raw_objects = parsed.get("objects", []) if isinstance(parsed, dict) else parsed
     if not isinstance(raw_objects, list):
@@ -607,8 +614,8 @@ def _extract_script_characters(
     plain_type = FALLBACK_CHARACTER_TYPE if FALLBACK_CHARACTER_TYPE in types else next(iter(types))
     prompt = f"""You extract only explicitly supported character and people facts from a script.
 
-Script JSON:
-{json.dumps(screenplay)}
+{SCRIPT_TEXT_LEGEND}
+{script_as_text(screenplay)}
 
 Character types this production uses:
 {_character_type_guide(types)}
