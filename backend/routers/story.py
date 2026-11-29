@@ -689,6 +689,39 @@ def _persist_script_characters(supabase: Client, project_id: str, characters: li
             supabase.table("script_blocks").update({"character_id": character_id}).eq("id", block["id"]).execute()
 
 
+def _load_saved_screenplay(supabase: Client, project_id: str) -> tuple[list[dict], dict[str, Any]]:
+    """The project's whole saved script: leaf units in play order with their blocks.
+
+    Returns the unit rows and the screenplay the extractors read, whose scene
+    indexes match the positions in the unit rows.
+    """
+    scenes = as_records(
+        supabase.table("scenes").select("id, slugline_raw, title, sort_order").eq(
+            "project_id", project_id
+        ).eq("is_leaf", True).order("sort_order").execute().data
+    )
+    blocks_by_scene: dict[str, list[dict]] = {}
+    for block in as_records(
+        supabase.table("script_blocks").select(
+            "scene_id, block_type, content, character_name, parenthetical, metadata, sort_order"
+        ).eq("project_id", project_id).order("sort_order").execute().data
+    ):
+        scene_id = block.get("scene_id")
+        if isinstance(scene_id, str):
+            blocks_by_scene.setdefault(scene_id, []).append(block)
+    screenplay: dict[str, Any] = {
+        "scenes": [
+            {
+                "scene_index": index,
+                "slugline_raw": scene.get("slugline_raw") or scene.get("title") or "",
+                "blocks": blocks_by_scene.get(str(scene["id"]), []),
+            }
+            for index, scene in enumerate(scenes)
+        ],
+    }
+    return scenes, screenplay
+
+
 @router.post("/extract-characters", response_model=ExtractScriptCharactersResponse)
 async def extract_characters_from_existing_script(
     payload: ExtractScriptCharactersPayload,
@@ -700,31 +733,9 @@ async def extract_characters_from_existing_script(
 
     supabase = require_supabase_client()
 
-    scenes = as_records(
-        supabase.table("scenes").select("id, slugline_raw, title, sort_order").eq(
-            "project_id", payload.project_id
-        ).eq("is_leaf", True).order("sort_order").execute().data
-    )
-    blocks_by_scene: dict[str, list[dict]] = {}
-    for block in as_records(
-        supabase.table("script_blocks").select(
-            "scene_id, block_type, content, character_name, parenthetical, sort_order"
-        ).eq("project_id", payload.project_id).order("sort_order").execute().data
-    ):
-        scene_id = block.get("scene_id")
-        if isinstance(scene_id, str):
-            blocks_by_scene.setdefault(scene_id, []).append(block)
-
-    screenplay_scenes: list[dict[str, Any]] = [
-        {
-            "slugline_raw": scene.get("slugline_raw") or scene.get("title") or "",
-            "blocks": blocks_by_scene.get(str(scene["id"]), []),
-        }
-        for scene in scenes
-    ]
-    if not any(scene_payload["blocks"] for scene_payload in screenplay_scenes):
+    _, screenplay = _load_saved_screenplay(supabase, payload.project_id)
+    if not any(scene_payload["blocks"] for scene_payload in screenplay["scenes"]):
         raise HTTPException(status_code=400, detail="No script blocks were found for this project")
-    screenplay: dict[str, Any] = {"scenes": screenplay_scenes}
 
     try:
         context = await asyncio.to_thread(load_project_script_context, payload.project_id)
@@ -991,28 +1002,7 @@ async def extract_objects_from_existing_script(
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase client not configured")
     try:
-        scenes_result = supabase.table("scenes").select("id, slugline_raw, title, sort_order").eq(
-            "project_id", payload.project_id
-        ).eq("is_leaf", True).order("sort_order").execute()
-        scenes = as_records(scenes_result.data)
-        blocks_result = supabase.table("script_blocks").select(
-            "scene_id, block_type, content, character_name, parenthetical, sort_order"
-        ).eq("project_id", payload.project_id).order("sort_order").execute()
-        blocks_by_scene: dict[str, list[dict]] = {}
-        for block in as_records(blocks_result.data):
-            scene_id = block.get("scene_id")
-            if isinstance(scene_id, str):
-                blocks_by_scene.setdefault(scene_id, []).append(block)
-        screenplay = {
-            "scenes": [
-                {
-                    "scene_index": index,
-                    "slugline_raw": scene.get("slugline_raw") or scene.get("title") or "",
-                    "blocks": blocks_by_scene.get(str(scene["id"]), []),
-                }
-                for index, scene in enumerate(scenes)
-            ],
-        }
+        scenes, screenplay = _load_saved_screenplay(supabase, payload.project_id)
         if not any(scene["blocks"] for scene in screenplay["scenes"]):
             raise HTTPException(status_code=400, detail="No screenplay blocks were found for this project")
         client = replicate.Client(api_token=settings.replicate_api_token)
@@ -1591,7 +1581,6 @@ async def progressive_generation_worker(
     ``scenes`` must be consecutive units in play order when ``max_batch_units`` > 1,
     since neighbours are written together and each continues from the one before.
     """
-    consolidated_script: dict[str, Any] = {"scenes": []}
     supabase = None
     try:
         settings = get_settings()
@@ -1646,17 +1635,15 @@ async def progressive_generation_worker(
             except Exception as status_err:
                 print(f"Error updating unit status to {status}: {status_err}")
 
-            consolidated_script["scenes"].append({
-                "slugline_raw": scene.get("slugline_raw") or scene.get("title") or "",
-                "blocks": [row.row() for row in rows],
-            })
-
             # Small pause to stay under Replicate rate limits.
             await asyncio.sleep(2)
 
         try:
+            # Read the whole saved script: a rewrite run writes only some units, and
+            # extracting from those alone would overwrite profiles with missing facts.
+            _, full_script = await asyncio.to_thread(_load_saved_screenplay, supabase, project_id)
             extracted_characters = await asyncio.to_thread(
-                _extract_script_characters, client, consolidated_script, type_config.character_type_configs
+                _extract_script_characters, client, full_script, type_config.character_type_configs
             )
             await asyncio.to_thread(_persist_script_characters, supabase, project_id, extracted_characters)
         except Exception as extraction_error:
