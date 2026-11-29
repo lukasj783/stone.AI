@@ -6,7 +6,7 @@ import {
   Users, MountainSnow, Box, LayoutGrid, 
   ListVideo, Mic2, Music, Sparkles, 
   Mic, MonitorPlay, Scissors,
-  Type, PlaySquare, Film, UploadCloud, FolderOpen
+  Film, UploadCloud, FolderOpen
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isNarrativeVideoType } from '@/lib/studioVideoTypes';
@@ -57,8 +57,6 @@ const NAVIGATION = [
     category: 'Assembly',
     items: [
       { id: 'timeline', label: 'Timeline', icon: Scissors },
-      { id: 'captions', label: 'Captions', icon: Type },
-      { id: 'preview', label: 'Preview', icon: PlaySquare },
     ]
   },
   {
