@@ -240,7 +240,9 @@ class PlanError(RuntimeError):
 
 
 # Extra model calls allowed when a plan does not fit the runtime.
-PLAN_FIT_RETRIES = 2
+# One retry fixes most plans; each retry re-sends the whole brief and re-writes the
+# whole plan, so past that the oversized scenes are split in code instead.
+PLAN_FIT_RETRIES = 1
 
 
 def plan_to_runtime(
@@ -427,21 +429,33 @@ Allowed block types (use ONLY these):
 Output ONLY valid JSON, with no markdown fences:
 {{
   "blocks": [
-    {{
-      "block_type": "{type_config.primary_visual_block.key}",
-      "content": "The text of the block.",
-      "character_name": null,
-      "parenthetical": null,
-      "metadata": {{}}
-    }}
+{_block_examples(type_config, "    ")}
   ]
 }}
 
 Rules:
-- Use only the allowed block types, in the order they happen.
-- character_name is the speaker's name in capitals for spoken blocks; null otherwise.
-- metadata only uses the keys listed for that block type; use {{}} when there is nothing to add.
+{BLOCK_RULES}"""
+
+
+# Fields a block leaves out when empty: writing them as null on every block is
+# output the model is paid for that carries nothing (normalize_blocks fills them in).
+BLOCK_RULES = """- Use only the allowed block types, in the order they happen.
+- character_name is the speaker's name in capitals, on spoken blocks only.
+- parenthetical is a short delivery note on a spoken block, only when it matters.
+- metadata only uses the keys listed for that block type.
+- Leave out character_name, parenthetical and metadata when they would be empty or null.
 - Do not invent people or products that are not in the brief or the character list."""
+
+
+def _block_examples(type_config: ProjectTypeConfig, indent: str) -> str:
+    """Example blocks for the output shape: a visual block, then a spoken one if the type has any."""
+    examples = [f'{{"block_type": "{type_config.primary_visual_block.key}", "content": "What we see."}}']
+    spoken = type_config.primary_spoken_block
+    if spoken:
+        examples.append(
+            f'{{"block_type": "{spoken.key}", "content": "The words spoken.", "character_name": "NAME"}}'
+        )
+    return ",\n".join(indent + example for example in examples)
 
 
 @dataclass

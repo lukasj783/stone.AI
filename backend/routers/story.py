@@ -125,6 +125,7 @@ def _run_gemini(
     system_instruction: str | None = None,
     thinking_level: str | None = None,
     temperature: float | None = None,
+    label: str = "gemini",
 ) -> str:
     """Run the configured Gemini model on Replicate and return the response text.
 
@@ -136,6 +137,7 @@ def _run_gemini(
         system_instruction=system_instruction,
         thinking_level=thinking_level,
         temperature=temperature,
+        label=label,
     )
 
 
@@ -453,7 +455,7 @@ Return ONLY valid JSON in this shape:
 {{"objects":[{{"name":"", "description":null, "tags":[], "image_prompt":"", "source_scene_indexes":[]}}]}}
 
 Include only story-significant physical objects that are explicitly named or unambiguously described, such as a named weapon, letter, vehicle, device, or recurring personal item. Exclude characters, locations, generic set dressing, clothing, food, and broad groups of objects. Do not infer factual details. Merge repeated mentions into one object. `source_scene_indexes` must use the zero-based scene indexes supplied in the screenplay. `description` and `image_prompt` must contain only explicit screenplay facts; use null or an empty string when unavailable."""
-    parsed = _parse_json_object(_run_gemini(client, prompt, thinking_level="low"))
+    parsed = _parse_json_object(_run_gemini(client, prompt, thinking_level="low", label="extract_objects"))
     raw_objects = parsed.get("objects", []) if isinstance(parsed, dict) else parsed
     if not isinstance(raw_objects, list):
         raise ValueError("Object extractor response is missing objects")
@@ -617,7 +619,7 @@ Return ONLY valid JSON in this shape:
 {{"characters":[{{"name":"", "character_type":{type_choices}, "on_camera":null, "role":null, "age":null, "gender":null, "race":null, "appearance":null, "personality":null, "physical":{{"height":null, "build":null, "skin_tone":null, "face":null, "eyes":null, "hair":null, "facial_hair":null, "distinguishing_marks":null, "glasses":null, "demeanor":null}}, "voice":{{{voice_shape}}}, "type_details":{{}}, "tags":[], "image_prompt":""}}]}}
 
 Include every named speaking person or explicitly named character, including narrators, announcers, presenters, hosts, interviewees and spokespeople. Pick the `character_type` from the list above that matches the function the script shows: an off-screen voice-over or announcer is a narrator-type voice, a person who represents the brand on screen is a spokesperson, a person who runs a show is a host. Use `main` only for characters central to a story's main plot; otherwise use `{plain_type}`. Leave `on_camera` null when the character behaves as their type says; set it to true or false only when the script clearly shows otherwise, such as a narrator who appears on screen or an interviewer who is only heard. Do not infer, guess, or stereotype age, gender, race, visual traits, role, or personality. `age` must be an exact whole number or null; do not use ranges or labels such as "40s". Use null when the screenplay does not explicitly establish a fact. `physical` holds permanent body and face facts only (height, build, skin tone, face, eyes, hair, facial hair, scars/tattoos/birthmarks as `distinguishing_marks`, glasses, and habitual posture or bearing as `demeanor`), each a short phrase; never put clothing, a passing expression or a scene-specific state there. Characters who are only heard have no physical facts and an empty `image_prompt`. `appearance` holds any other explicit visual detail, such as usual clothing. `voice` holds explicit facts about how the character sounds ({voice_labels}), for example from parentheticals such as (V.O., excited) or from a description of their voice; null when not stated. `type_details` holds only the keys listed for the chosen type, each a short phrase stated or clearly shown by the script; omit keys the script does not support. `image_prompt` must be a concise visual description composed only from explicit screenplay facts; use an empty string when no visual facts are present."""
-    parsed = _parse_json_object(_run_gemini(client, prompt, thinking_level="low"))
+    parsed = _parse_json_object(_run_gemini(client, prompt, thinking_level="low", label="extract_characters"))
     raw_characters = parsed.get("characters", []) if isinstance(parsed, dict) else parsed
     if not isinstance(raw_characters, list):
         raise ValueError("Character extractor response is missing characters")
@@ -1309,7 +1311,7 @@ Return the output in clean Markdown format with professional sluglines.
 
         client = replicate.Client(api_token=api_token)
 
-        outline_text = _run_gemini(client, prompt)
+        outline_text = _run_gemini(client, prompt, label="outline")
 
         return GenerateOutlineResponse(outline=outline_text)
     except Exception as e:
@@ -1389,7 +1391,7 @@ async def generate_script(payload: GenerateScriptPayload, background_tasks: Back
         try:
             plan, runtime = await asyncio.to_thread(
                 plan_script,
-                lambda prompt: _run_gemini(client, prompt),
+                lambda prompt: _run_gemini(client, prompt, label="plan"),
                 type_config,
                 context.format,
                 source_label,
@@ -1606,7 +1608,7 @@ async def progressive_generation_worker(
             status = "complete"
             rows = []
             try:
-                reply = await asyncio.to_thread(_run_gemini, client, prompt)
+                reply = await asyncio.to_thread(_run_gemini, client, prompt, label="scene")
                 rows = normalize_blocks(parse_model_json(reply), type_config)
             except Exception as gen_err:
                 print(f"Block generation failed for unit {scene_id}: {gen_err}")

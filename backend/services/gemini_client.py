@@ -21,6 +21,22 @@ class GeminiError(RuntimeError):
     """The text model could not produce an answer."""
 
 
+def usage_line(label: str, prediction: dict) -> str:
+    """One log line with the tokens a prediction used, tagged with the step that made it."""
+    metrics = prediction.get("metrics") if isinstance(prediction.get("metrics"), dict) else {}
+    input_tokens = metrics.get("input_token_count")
+    output_tokens = metrics.get("output_token_count")
+    if input_tokens is None and output_tokens is None:
+        return f"Gemini usage [{label}]: no token metrics returned"
+    shown_in = "?" if input_tokens is None else input_tokens
+    shown_out = "?" if output_tokens is None else output_tokens
+    line = f"Gemini usage [{label}]: input={shown_in} output={shown_out} tokens"
+    predict_time = metrics.get("predict_time")
+    if isinstance(predict_time, (int, float)):
+        line += f", {predict_time:.1f}s"
+    return line
+
+
 def run_gemini(
     prompt: str,
     *,
@@ -29,8 +45,12 @@ def run_gemini(
     temperature: float | None = None,
     images: list[str] | None = None,
     deadline_seconds: float = DEFAULT_DEADLINE_SECONDS,
+    label: str = "gemini",
 ) -> str:
-    """Run the text model; ``images`` are public image URLs it can look at (max 10)."""
+    """Run the text model; ``images`` are public image URLs it can look at (max 10).
+
+    ``label`` names the step (plan, scene, ...) in the token usage log line.
+    """
     settings = get_settings()
     if not settings.replicate_api_token:
         raise GeminiError("REPLICATE_API_TOKEN is not configured")
@@ -63,6 +83,7 @@ def run_gemini(
             poll.raise_for_status()
             prediction = poll.json()
 
+    print(usage_line(label, prediction))
     if prediction.get("status") != "succeeded":
         raise GeminiError(f"Gemini prediction {prediction.get('status')}: {prediction.get('error') or 'no error given'}")
     output = prediction.get("output")

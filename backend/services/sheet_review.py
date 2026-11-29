@@ -222,6 +222,7 @@ def review_sheet(image: Image.Image, sheet_url: str, references: list[tuple[str,
                 images=[sheet_url, *(url for url, _ in references)],
                 temperature=0,
                 deadline_seconds=120,
+                label="sheet_review",
             )
             return review_from_answer(_parse_json(answer), bool(references))
         except Exception as error:  # GeminiError, bad JSON, network errors: the layout check still runs

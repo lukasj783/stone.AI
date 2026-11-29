@@ -169,6 +169,27 @@ class BlockNormalizationTests(unittest.TestCase):
         self.assertNotIn("- interview:", prompt)
         self.assertIn("about 5 seconds", prompt)
 
+    def test_block_prompt_does_not_ask_for_empty_fields(self) -> None:
+        # Writing "character_name": null, "parenthetical": null, "metadata": {} on
+        # every block is paid-for output that carries nothing.
+        film = CONFIG.project_type("feature_film")
+        prompt = build_block_prompt(film, film.default_format, {"title": "Kitchen", "summary": "Mara hears a noise."}, "- MARA", "start")
+        self.assertNotIn('"character_name": null', prompt)
+        self.assertNotIn('"parenthetical": null', prompt)
+        self.assertNotIn('"metadata": {}', prompt)
+        self.assertIn('"character_name": "NAME"', prompt)  # spoken blocks still name the speaker
+        self.assertIn("Leave out character_name, parenthetical and metadata", prompt)
+
+    def test_blocks_without_optional_fields_are_kept(self) -> None:
+        film = CONFIG.project_type("feature_film")
+        rows = normalize_blocks({"blocks": [
+            {"block_type": "action", "content": "Rain on the window."},
+            {"block_type": "dialogue", "content": "Who's there?", "character_name": "Mara"},
+        ]}, film)
+        self.assertEqual([(r.block_type, r.character_name, r.parenthetical, r.metadata) for r in rows], [
+            ("action", None, None, {}), ("dialogue", "MARA", None, {}),
+        ])
+
 
 def _unit(uid, unit_type, sort, parent=None, title="", is_leaf=True, **extra):
     return {"id": uid, "unit_type": unit_type, "sort_order": sort, "parent_id": parent, "title": title, "is_leaf": is_leaf, **extra}

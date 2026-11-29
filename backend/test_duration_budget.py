@@ -233,7 +233,7 @@ class PlanFitTests(unittest.TestCase):
     def test_model_that_never_fixes_it_gets_scenes_split_in_code(self) -> None:
         model = FakeModel(_model_plan(3))
         plan, report = plan_to_runtime(model, "PROMPT", FILM, "30 min")
-        self.assertEqual(len(model.prompts), 3)  # first try + 2 retries
+        self.assertEqual(len(model.prompts), 2)  # first try + 1 retry; code splits the rest
         self.assertEqual(report["split_units"], 3)
         self.assertTrue(report["fits"])
         self.assert_fits(plan, 1800)

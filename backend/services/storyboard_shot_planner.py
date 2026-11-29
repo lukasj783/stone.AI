@@ -121,6 +121,7 @@ def _run_planner_model(prompt: str) -> str:
             system_instruction=PLANNER_SYSTEM_INSTRUCTION,
             temperature=0.3,
             deadline_seconds=PLANNER_DEADLINE_SECONDS,
+            label="shot_plan",
         )
     except GeminiError as error:
         raise ShotPlanningError(str(error)) from error
