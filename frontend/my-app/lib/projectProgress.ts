@@ -179,7 +179,7 @@ export function computeProjectProgress(snapshot: ProjectSnapshot, isNarrative: b
     {
       id: 'export',
       label: 'Export',
-      view: 'publish',
+      view: 'export',
       progress: exportProgress,
       detail:
         snapshot.exportStatus === 'complete' ? 'Exported'
@@ -296,7 +296,7 @@ function nextActions(snapshot: ProjectSnapshot, isNarrative: boolean): NextActio
   }
 
   if (snapshot.videoShots > 0 && snapshot.exportStatus !== 'complete' && actions.length < 4) {
-    actions.push({ key: 'export', title: 'Export the film', subtitle: 'Export', view: 'publish', icon: 'export' });
+    actions.push({ key: 'export', title: 'Export the film', subtitle: 'Export', view: 'export', icon: 'export' });
   }
   return actions.slice(0, 4);
 }

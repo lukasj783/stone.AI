@@ -5,7 +5,7 @@ import {
   Lightbulb, List, FileText, Clapperboard, 
   Users, MountainSnow, Box, LayoutGrid, 
   ListVideo, Mic2, Music, Sparkles, 
-  Mic, MonitorPlay, Scissors,
+  Scissors,
   Film, UploadCloud, FolderOpen
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -46,23 +46,18 @@ const NAVIGATION = [
       { id: 'sfx', label: 'SFX', icon: Sparkles },
     ]
   },
-  {
-    category: 'Production',
-    items: [
-      { id: 'lip_sync', label: 'Lip Sync', icon: Mic },
-      { id: 'scene_render', label: 'Scene Render', icon: MonitorPlay },
-    ]
-  },
+  // Lip sync belongs on a shot in Shot List, since it changes that shot's clip.
   {
     category: 'Assembly',
     items: [
       { id: 'timeline', label: 'Timeline', icon: Scissors },
     ]
   },
+  // One page for rendering the finished video and publishing it.
   {
     category: 'Export',
     items: [
-      { id: 'publish', label: 'Publish', icon: UploadCloud },
+      { id: 'export', label: 'Export', icon: UploadCloud },
     ]
   }
 ];
