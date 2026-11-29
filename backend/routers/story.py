@@ -118,7 +118,7 @@ def _gemini_input(
 
 
 def _run_gemini(
-    client: replicate.Client,
+    _client: replicate.Client,
     prompt: str,
     *,
     system_instruction: str | None = None,
@@ -128,7 +128,7 @@ def _run_gemini(
 ) -> str:
     """Run the configured Gemini model on Replicate and return the response text.
 
-    `client` is kept for existing callers but unused: the call goes over HTTP because
+    `_client` is kept for existing callers but unused: the call goes over HTTP because
     replicate-python 1.0.x cannot parse predictions for official models.
     """
     return run_gemini(
@@ -1025,10 +1025,10 @@ async def rank_characters(project_id: str) -> list[CharacterRankingSchema]:
         raise HTTPException(status_code=500, detail=f"Failed to rank characters: {error}") from error
     ordered = sorted(rankings.items(), key=lambda item: item[1].rank)
     return [
-        CharacterRankingSchema(
-            character_id=character_id,
+        CharacterRankingSchema.model_validate({
+            "character_id": character_id,
             **{key: value for key, value in asdict(ranking).items() if key != "scene_ids"},
-        )
+        })
         for character_id, ranking in ordered
     ]
 
@@ -1042,10 +1042,10 @@ async def rank_environments(project_id: str) -> list[EnvironmentRankingSchema]:
         raise HTTPException(status_code=500, detail=f"Failed to rank environments: {error}") from error
     ordered = sorted(rankings.items(), key=lambda item: item[1].rank)
     return [
-        EnvironmentRankingSchema(
-            environment_id=environment_id,
+        EnvironmentRankingSchema.model_validate({
+            "environment_id": environment_id,
             **{key: value for key, value in asdict(ranking).items() if key != "scene_ids"},
-        )
+        })
         for environment_id, ranking in ordered
     ]
 
@@ -1057,11 +1057,11 @@ def _reject_unknown_profile_fields(profile: dict | None, fields: tuple[str, ...]
 
 
 def _primary_image_urls(supabase: Client, rows: list[dict]) -> dict[str, str]:
-    asset_ids = [str(row["primary_asset_id"]) for row in rows if isinstance(row.get("primary_asset_id"), str)]
+    asset_ids = [row["primary_asset_id"] for row in rows if isinstance(row.get("primary_asset_id"), str)]
     if not asset_ids:
         return {}
     assets = as_records(supabase.table("assets").select("id, url").in_("id", asset_ids).execute().data)
-    return {str(asset["id"]): str(asset["url"]) for asset in assets if isinstance(asset.get("url"), str)}
+    return {str(asset["id"]): asset["url"] for asset in assets if isinstance(asset.get("url"), str)}
 
 
 _ENVIRONMENT_COLUMNS = "id, name, description, tags, primary_asset_id, metadata"
@@ -1138,13 +1138,13 @@ async def list_objects(project_id: str) -> list[ObjectProfileResponse]:
             "project_id", project_id
         ).order("name").execute()
         props = as_records(result.data)
-        asset_ids = [str(prop["primary_asset_id"]) for prop in props if isinstance(prop.get("primary_asset_id"), str)]
+        asset_ids = [prop["primary_asset_id"] for prop in props if isinstance(prop.get("primary_asset_id"), str)]
         assets = (
             as_records(supabase.table("assets").select("id, url").in_("id", asset_ids).execute().data)
             if asset_ids
             else []
         )
-        urls = {str(asset["id"]): str(asset["url"]) for asset in assets if isinstance(asset.get("url"), str)}
+        urls = {str(asset["id"]): asset["url"] for asset in assets if isinstance(asset.get("url"), str)}
         # Ranked fresh from the current script on every load, most important object first.
         rankings = rank_objects_from_script(project_id, props)
         props.sort(key=lambda prop: (rankings[str(prop["id"])].rank if str(prop["id"]) in rankings else 10**6))
@@ -1152,7 +1152,7 @@ async def list_objects(project_id: str) -> list[ObjectProfileResponse]:
         return [
             _object_profile_response(
                 prop,
-                urls.get(str(prop.get("primary_asset_id"))) if isinstance(prop.get("primary_asset_id"), str) else None,
+                urls.get(prop["primary_asset_id"]) if isinstance(prop.get("primary_asset_id"), str) else None,
                 rankings.get(str(prop["id"])),
                 versions.get(str(prop["id"])),
             )
@@ -1425,7 +1425,7 @@ async def generate_script(payload: GenerateScriptPayload, background_tasks: Back
 
         await asyncio.to_thread(insert_units, plan, None)
 
-        basics_dict = payload.basics.dict() if payload.basics else {}
+        basics_dict = payload.basics.model_dump() if payload.basics else {}
 
         # Launch the progressive backdrop generator
         background_tasks.add_task(
