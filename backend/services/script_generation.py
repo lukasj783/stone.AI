@@ -15,8 +15,9 @@ rules again on insert.
 """
 
 import json
+import re
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from services.duration_budget import (
     budget_plan,
@@ -378,15 +379,7 @@ def _schema_keys(block: BlockTypeConfig) -> list[str]:
     return sorted(properties) if isinstance(properties, dict) else []
 
 
-def build_block_prompt(
-    type_config: ProjectTypeConfig,
-    script_format: FormatConfig,
-    unit: dict[str, Any],
-    characters_text: str,
-    previous_context: str,
-    genres: list[str] | None = None,
-) -> str:
-    leaf = type_config.leaf_unit
+def _block_type_lines(type_config: ProjectTypeConfig) -> str:
     block_lines = []
     for block in type_config.block_types:
         notes = [f"lane: {block.lane}"]
@@ -398,7 +391,12 @@ def build_block_prompt(
         if keys:
             notes.append("metadata keys: " + ", ".join(keys))
         block_lines.append(f"- {block.key}: {block.description} ({'; '.join(notes)})")
+    return "\n".join(block_lines)
 
+
+def _unit_details(type_config: ProjectTypeConfig, script_format: FormatConfig, unit: dict[str, Any]) -> list[str]:
+    """Heading, brief, location, target length and parent of one leaf unit."""
+    leaf = type_config.leaf_unit
     heading = unit.get("slugline_raw") or unit.get("title") or leaf.label
     details = [f"{leaf.label}: {heading}"]
     if unit.get("summary"):
@@ -409,13 +407,29 @@ def build_block_prompt(
         details.append(unit_length_guide(float(unit["duration_seconds"]), script_format.renderer))
     if unit.get("parent_title"):
         details.append(f"Part of: {unit['parent_title']}")
-    genre_line = f"\nGenres / style: {', '.join(genres)}" if genres else ""
+    return details
+
+
+def _genre_line(genres: list[str] | None) -> str:
+    return f"\nGenres / style: {', '.join(genres)}" if genres else ""
+
+
+def build_block_prompt(
+    type_config: ProjectTypeConfig,
+    script_format: FormatConfig,
+    unit: dict[str, Any],
+    characters_text: str,
+    previous_context: str,
+    genres: list[str] | None = None,
+) -> str:
+    leaf = type_config.leaf_unit
+    details = _unit_details(type_config, script_format, unit)
 
     return f"""You are an expert {type_config.label.lower()} writer.
 You are writing ONE {leaf.label.lower()} of a {type_config.label} in {script_format.label} format.
 {FORMAT_WRITING_RULES.get(script_format.renderer, "")}
 
-{chr(10).join(details)}{genre_line}
+{chr(10).join(details)}{_genre_line(genres)}
 
 People / characters:
 {characters_text}
@@ -424,7 +438,7 @@ End of the previous {leaf.label.lower()}:
 {previous_context}
 
 Allowed block types (use ONLY these):
-{chr(10).join(block_lines)}
+{_block_type_lines(type_config)}
 
 Output ONLY valid JSON, with no markdown fences:
 {{
@@ -560,3 +574,184 @@ def blocks_context(rows: list[BlockRow], limit: int = 10) -> str:
         speaker = f" {row.character_name}:" if row.character_name else ""
         lines.append(f"[{row.block_type.upper()}]{speaker} {row.content}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Writing neighbouring leaf units in one call
+# ---------------------------------------------------------------------------
+
+# Writing a few neighbouring units per call sends the instructions, block types and
+# characters once instead of once per unit, and the model sees how the units connect.
+# Groups stay small so no unit gets shortened; a unit that comes back missing or far
+# too short is written again on its own.
+MAX_BATCH_UNITS = 4
+MAX_BATCH_SECONDS = 240
+DEFAULT_UNIT_SECONDS = 60
+# Words (spoken and visual) per second of screen time below which a unit written in a
+# group counts as cut short. A real scene carries several times this.
+MIN_WORDS_PER_SECOND = 0.9
+WORD_PATTERN = re.compile(r"[\w']+")
+
+
+def _unit_seconds(unit: dict[str, Any]) -> float:
+    seconds = _duration(unit.get("duration_seconds"))
+    return seconds if seconds else DEFAULT_UNIT_SECONDS
+
+
+def group_units_for_writing(
+    units: list[dict[str, Any]],
+    max_units: int = MAX_BATCH_UNITS,
+    max_seconds: float = MAX_BATCH_SECONDS,
+) -> list[list[dict[str, Any]]]:
+    """Split leaf units, in play order, into groups written by one model call each."""
+    groups: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    total = 0.0
+    for unit in units:
+        seconds = _unit_seconds(unit)
+        if current and (len(current) >= max_units or total + seconds > max_seconds):
+            groups.append(current)
+            current, total = [], 0.0
+        current.append(unit)
+        total += seconds
+    if current:
+        groups.append(current)
+    return groups
+
+
+def build_batch_block_prompt(
+    type_config: ProjectTypeConfig,
+    script_format: FormatConfig,
+    units: list[dict[str, Any]],
+    characters_text: str,
+    previous_context: str,
+    genres: list[str] | None = None,
+) -> str:
+    """Prompt for several consecutive leaf units; one unit gets the single-unit prompt."""
+    if len(units) == 1:
+        return build_block_prompt(type_config, script_format, units[0], characters_text, previous_context, genres)
+    leaf = type_config.leaf_unit.label.lower()
+    count = len(units)
+    sections = []
+    for index, unit in enumerate(units, start=1):
+        details = _unit_details(type_config, script_format, unit)
+        sections.append("\n".join([f"{index}. {details[0]}", *details[1:]]))
+    unit_sections = "\n\n".join(sections)
+    return f"""You are an expert {type_config.label.lower()} writer.
+You are writing {count} consecutive {leaf}s of a {type_config.label} in {script_format.label} format, in the order they play.
+{FORMAT_WRITING_RULES.get(script_format.renderer, "")}
+Write every {leaf} in full at its own target length; do not shorten later {leaf}s because there are several. Each {leaf} picks up from the one before it.{_genre_line(genres)}
+
+People / characters:
+{characters_text}
+
+End of the {leaf} before these:
+{previous_context}
+
+The {leaf}s to write:
+
+{unit_sections}
+
+Allowed block types (use ONLY these):
+{_block_type_lines(type_config)}
+
+Output ONLY valid JSON, with no markdown fences, one entry per {leaf} in the order above:
+{{
+  "units": [
+    {{"index": 1, "blocks": [
+{_block_examples(type_config, "      ")}
+    ]}}
+  ]
+}}
+
+Rules:
+{BLOCK_RULES}
+- Every index from 1 to {count} appears exactly once."""
+
+
+def split_batch_reply(parsed: Any, count: int) -> list[Any]:
+    """Raw block lists per unit from a batch reply (None where a unit is missing)."""
+    raw_units = parsed.get("units") if isinstance(parsed, dict) else parsed
+    result: list[Any] = [None] * count
+    if not isinstance(raw_units, list):
+        return result
+    for position, item in enumerate(raw_units):
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        valid_index = isinstance(index, int) and not isinstance(index, bool) and 1 <= index <= count
+        slot = index - 1 if valid_index else position
+        if slot < count and result[slot] is None and isinstance(item.get("blocks"), list):
+            result[slot] = item["blocks"]
+    return result
+
+
+def is_underwritten(rows: list[BlockRow], unit: dict[str, Any]) -> bool:
+    """True when a unit's blocks carry far less material than its screen time needs."""
+    seconds = _duration(unit.get("duration_seconds"))
+    if not seconds:
+        return False
+    words = sum(len(WORD_PATTERN.findall(row.content)) for row in rows)
+    return words < seconds * MIN_WORDS_PER_SECOND
+
+
+def _write_single(
+    run_model: Callable[[str], str],
+    type_config: ProjectTypeConfig,
+    script_format: FormatConfig,
+    unit: dict[str, Any],
+    characters_text: str,
+    previous_context: str,
+    genres: list[str] | None,
+) -> list[BlockRow]:
+    prompt = build_block_prompt(type_config, script_format, unit, characters_text, previous_context, genres)
+    try:
+        return normalize_blocks(parse_model_json(run_model(prompt)), type_config)
+    except Exception as error:
+        print(f"Block generation failed for unit {unit.get('id')}: {error}")
+        return []
+
+
+def write_unit_blocks(
+    run_model: Callable[[str], str],
+    type_config: ProjectTypeConfig,
+    script_format: FormatConfig,
+    units: list[dict[str, Any]],
+    characters_text: str,
+    previous_context: str,
+    genres: list[str] | None = None,
+    max_units: int = MAX_BATCH_UNITS,
+    on_group_start: Callable[[list[dict[str, Any]]], None] | None = None,
+) -> Iterator[tuple[dict[str, Any], list[BlockRow]]]:
+    """Write the blocks of each leaf unit, in order, yielding (unit, rows) as each is done.
+
+    Neighbouring units are written together (see group_units_for_writing). A unit the
+    group reply leaves out, or writes far too short, is written again on its own with
+    the single-unit prompt, so batching never gives a unit less than before. Rows are
+    empty when the model fails for a unit. ``max_units=1`` writes every unit alone.
+    """
+    leaf_label = type_config.leaf_unit.label.lower()
+    for group in group_units_for_writing(units, max_units):
+        if on_group_start:
+            on_group_start(group)
+        raw_blocks: list[Any] = [None] * len(group)
+        if len(group) > 1:
+            prompt = build_batch_block_prompt(
+                type_config, script_format, group, characters_text, previous_context, genres
+            )
+            try:
+                raw_blocks = split_batch_reply(parse_model_json(run_model(prompt)), len(group))
+            except Exception as error:
+                print(f"Batch generation failed for {len(group)} {leaf_label}s; writing them one by one: {error}")
+        for unit, raw in zip(group, raw_blocks):
+            rows = normalize_blocks({"blocks": raw}, type_config) if raw is not None else []
+            if not rows or (len(group) > 1 and is_underwritten(rows, unit)):
+                if rows:
+                    print(f"{leaf_label.title()} {unit.get('id')} came back short in its group; writing it alone")
+                rows = _write_single(
+                    run_model, type_config, script_format, unit, characters_text, previous_context, genres
+                ) or rows
+            yield unit, rows
+            previous_context = blocks_context(rows) or (
+                f"End of {leaf_label}: {unit.get('title') or unit.get('slugline_raw') or ''}"
+            )

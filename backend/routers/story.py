@@ -81,12 +81,10 @@ from services.gemini_client import run_gemini
 from services.project_runtime import load_project_runtime
 from services.script_config import CharacterTypeConfig, character_type_map, load_project_script_context
 from services.script_generation import (
-    blocks_context,
-    build_block_prompt,
-    normalize_blocks,
-    parse_model_json,
+    MAX_BATCH_UNITS,
     PlanError,
     plan_script,
+    write_unit_blocks,
 )
 from routers.script_engine import compile_project_script, save_compiled_script
 
@@ -1540,7 +1538,9 @@ async def rewrite_incomplete(payload: RewriteIncompletePayload, background_tasks
             payload.project_id,
             incomplete_scenes,
             characters_text,
-            basics_dict
+            basics_dict,
+            # The incomplete units may not be neighbours, so each is written alone.
+            max_batch_units=1,
         )
 
         return {
@@ -1576,9 +1576,14 @@ async def progressive_generation_worker(
     project_id: str,
     scenes: list,
     characters_text: str,
-    basics_dict: dict
+    basics_dict: dict,
+    max_batch_units: int = MAX_BATCH_UNITS,
 ) -> None:
-    """Write every leaf unit's blocks with the project type's block vocabulary."""
+    """Write every leaf unit's blocks with the project type's block vocabulary.
+
+    ``scenes`` must be consecutive units in play order when ``max_batch_units`` > 1,
+    since neighbours are written together and each continues from the one before.
+    """
     consolidated_script: dict[str, Any] = {"scenes": []}
     supabase = None
     try:
@@ -1588,32 +1593,34 @@ async def progressive_generation_worker(
         context = await asyncio.to_thread(load_project_script_context, project_id)
         type_config = context.type_config
         leaf_label = type_config.leaf_unit.label.lower()
-        previous_context = f"This is the first {leaf_label}."
 
-        for scene in scenes:
+        def mark_in_progress(group: list[dict]) -> None:
+            for unit in group:
+                try:
+                    supabase.table("scenes").update({"status": "in_progress"}).eq("id", unit.get("id")).execute()
+                except Exception as update_err:
+                    print(f"Error updating unit status to in_progress: {update_err}")
+
+        # Neighbouring units are written a few per call (see write_unit_blocks); the
+        # generator makes blocking model calls, so each step runs in a thread.
+        writer = write_unit_blocks(
+            lambda prompt: _run_gemini(client, prompt, label="scene"),
+            type_config,
+            context.format,
+            scenes,
+            characters_text,
+            f"This is the first {leaf_label}.",
+            genres=basics_dict.get("genres") or [],
+            max_units=max_batch_units,
+            on_group_start=mark_in_progress,
+        )
+        while True:
+            step = await asyncio.to_thread(next, writer, None)
+            if step is None:
+                break
+            scene, rows = step
             scene_id = scene.get("id")
-            try:
-                supabase.table("scenes").update({"status": "in_progress"}).eq("id", scene_id).execute()
-            except Exception as update_err:
-                print(f"Error updating unit status to in_progress: {update_err}")
-
-            prompt = build_block_prompt(
-                type_config,
-                context.format,
-                scene,
-                characters_text,
-                previous_context,
-                genres=basics_dict.get("genres") or [],
-            )
-            status = "complete"
-            rows = []
-            try:
-                reply = await asyncio.to_thread(_run_gemini, client, prompt, label="scene")
-                rows = normalize_blocks(parse_model_json(reply), type_config)
-            except Exception as gen_err:
-                print(f"Block generation failed for unit {scene_id}: {gen_err}")
-            if not rows:
-                status = "failed"
+            status = "complete" if rows else "failed"
 
             saved = 0
             for idx, row in enumerate(rows):
@@ -1636,7 +1643,6 @@ async def progressive_generation_worker(
                 "slugline_raw": scene.get("slugline_raw") or scene.get("title") or "",
                 "blocks": [row.row() for row in rows],
             })
-            previous_context = blocks_context(rows) or f"End of {leaf_label}: {scene.get('title') or scene.get('slugline_raw') or ''}"
 
             # Small pause to stay under Replicate rate limits.
             await asyncio.sleep(2)
