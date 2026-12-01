@@ -5,64 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fake_supabase import FakeSupabase
 from routers import story
 from services.script_config import build_engine_config
 
 
 FIXTURE = Path(__file__).parent / "test_fixtures" / "script_engine_config.json"
 FILM = build_engine_config(json.loads(FIXTURE.read_text(encoding="utf-8"))).project_type("feature_film")
-
-
-class FakeQuery:
-    def __init__(self, db: "FakeSupabase", table: str) -> None:
-        self.db, self.table_name, self.filters = db, table, []
-        self.action, self.values, self.order_key = "select", None, None
-
-    def select(self, *_columns):
-        return self
-
-    def insert(self, row):
-        self.action, self.values = "insert", row
-        return self
-
-    def update(self, values):
-        self.action, self.values = "update", values
-        return self
-
-    def delete(self):
-        self.action = "delete"
-        return self
-
-    def eq(self, key, value):
-        self.filters.append((key, value))
-        return self
-
-    def order(self, key, desc=False):
-        self.order_key = key
-        return self
-
-    def execute(self):
-        rows = self.db.tables.setdefault(self.table_name, [])
-        if self.action == "insert":
-            rows.append(dict(self.values))
-            return SimpleNamespace(data=[self.values])
-        matched = [row for row in rows if all(row.get(k) == v for k, v in self.filters)]
-        if self.action == "update":
-            for row in matched:
-                row.update(self.values)
-        elif self.action == "delete":
-            self.db.tables[self.table_name] = [row for row in rows if row not in matched]
-        if self.order_key:
-            matched = sorted(matched, key=lambda row: row.get(self.order_key) or 0)
-        return SimpleNamespace(data=matched)
-
-
-class FakeSupabase:
-    def __init__(self, **tables) -> None:
-        self.tables = {name: [dict(row) for row in rows] for name, rows in tables.items()}
-
-    def table(self, name: str) -> FakeQuery:
-        return FakeQuery(self, name)
 
 
 def _block(scene_id: str, content: str, sort: int = 0, **extra) -> dict:

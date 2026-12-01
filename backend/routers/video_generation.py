@@ -25,9 +25,14 @@ from schemas.video_generation import (
     StartShotVideoBatchRequest,
     AddShotVideoToTimelineRequest,
     AddShotVideoToTimelineResponse,
+    ShotLipsyncRequest,
+    ShotLipsyncResponse,
+    ShotVoiceLine,
+    ShotVoiceLinesResponse,
 )
 from services.duration_budget import MAX_CLIP_SECONDS, MIN_CLIP_SECONDS
 from services.project_runtime import load_project_runtime
+from services.shot_lipsync import ShotLipsyncError, lipsync_shot, load_shot_voice_lines
 from tasks.shot_video_tasks import submit_shot_video
 from services.wavespeed_service import (
     WaveSpeedServiceError,
@@ -132,6 +137,43 @@ def get_shot_list(project_id: str) -> ShotListResponse:
         return _shot_list_response(project_id)
     except Exception as error:
         raise HTTPException(status_code=500, detail=f"Failed to load shot list: {error}") from error
+
+
+@router.get("/shot-list/voice-lines", response_model=ShotVoiceLinesResponse)
+def get_shot_voice_lines(project_id: str, shot_id: str) -> ShotVoiceLinesResponse:
+    """Voiced lines a shot can be lip-synced to, the line spoken in the shot first."""
+    supabase = get_supabase_client()
+    if not supabase:
+        raise HTTPException(status_code=500, detail="Supabase client not configured")
+    try:
+        lines = load_shot_voice_lines(supabase, project_id, shot_id)
+    except ShotLipsyncError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Failed to load the shot's voice lines: {error}") from error
+    return ShotVoiceLinesResponse(shot_id=shot_id, lines=[ShotVoiceLine.model_validate(line) for line in lines])
+
+
+@router.post("/shot-list/lipsync", response_model=ShotLipsyncResponse)
+def lipsync_shot_video(payload: ShotLipsyncRequest) -> ShotLipsyncResponse:
+    """Lip-sync a voiced line onto a shot's clip; the result becomes the shot's video."""
+    supabase = get_supabase_client()
+    if not supabase:
+        raise HTTPException(status_code=500, detail="Supabase client not configured")
+
+    def run_lipsync(video_url: str, audio_url: str) -> str:
+        return synthesize_lipsync(CreateLipsyncRequest(
+            model=LipsyncModel.infinitetalk_video_to_video, video_url=video_url, audio_url=audio_url,
+        ))
+
+    try:
+        result = lipsync_shot(supabase, payload.project_id, payload.shot_id, payload.voice_line_id, run_lipsync)
+    except ShotLipsyncError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        # Provider failures (such as WaveSpeed credit) are explained by the app's error handlers.
+        raise HTTPException(status_code=500, detail=f"Lip sync failed: {error}") from error
+    return ShotLipsyncResponse.model_validate(result)
 
 
 @router.post("/shot-list/add-to-timeline", response_model=AddShotVideoToTimelineResponse)

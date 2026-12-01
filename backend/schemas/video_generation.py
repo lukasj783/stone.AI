@@ -145,6 +145,34 @@ class AddShotVideoToTimelineRequest(BaseModel):
     asset_id: str = Field(min_length=1)
 
 
+class ShotVoiceLine(BaseModel):
+    voice_line_id: str
+    speaker: str | None = None
+    text: str
+    audio_url: str
+    duration_seconds: float | None = None
+    # spoken_in_shot: the shot covers this script line; character_in_shot: a
+    # character in the shot speaks it; scene: another line of the same scene.
+    match: Literal["spoken_in_shot", "character_in_shot", "scene"]
+
+
+class ShotVoiceLinesResponse(BaseModel):
+    shot_id: str
+    lines: list[ShotVoiceLine]
+
+
+class ShotLipsyncRequest(BaseModel):
+    project_id: str = Field(min_length=1)
+    shot_id: str = Field(min_length=1)
+    voice_line_id: str = Field(min_length=1)
+
+
+class ShotLipsyncResponse(BaseModel):
+    shot_id: str
+    video_asset_id: str
+    video_url: str
+
+
 class AddShotVideoToTimelineResponse(BaseModel):
     timeline_item_id: str
     track_id: str

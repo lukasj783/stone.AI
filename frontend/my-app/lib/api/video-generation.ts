@@ -139,6 +139,41 @@ export async function addShotVideoToTimeline(
   return response.json() as Promise<AddShotVideoToTimelineResponse>;
 }
 
+/** A voiced script line a shot can be lip-synced to. */
+export interface ShotVoiceLine {
+  voice_line_id: string;
+  speaker: string | null;
+  text: string;
+  audio_url: string;
+  duration_seconds: number | null;
+  /** spoken_in_shot: the shot covers this line; character_in_shot: a character in the shot says it. */
+  match: 'spoken_in_shot' | 'character_in_shot' | 'scene';
+}
+
+export async function getShotVoiceLines(projectId: string, shotId: string): Promise<ShotVoiceLine[]> {
+  const params = new URLSearchParams({ project_id: projectId, shot_id: shotId });
+  const response = await fetch(`${getApiBaseUrl()}/api/video/shot-list/voice-lines?${params.toString()}`);
+  if (!response.ok) return readApiError(response, "Failed to load the shot's voice lines");
+  const data = (await response.json()) as { lines: ShotVoiceLine[] };
+  return data.lines;
+}
+
+export interface ShotLipsyncResponse {
+  shot_id: string;
+  video_asset_id: string;
+  video_url: string;
+}
+
+export async function lipsyncShot(projectId: string, shotId: string, voiceLineId: string): Promise<ShotLipsyncResponse> {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/shot-list/lipsync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project_id: projectId, shot_id: shotId, voice_line_id: voiceLineId }),
+  });
+  if (!response.ok) return readApiError(response, 'Lip sync failed');
+  return response.json() as Promise<ShotLipsyncResponse>;
+}
+
 export async function batchDeleteVideos(items: { id: number; url: string }[]): Promise<void> {
   const response = await fetch(`${getApiBaseUrl()}/api/video/batch-delete`, {
     method: 'POST',
