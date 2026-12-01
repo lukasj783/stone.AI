@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
@@ -30,6 +30,7 @@ from services.voice_generation import (
     CloneSample,
     clone_and_assign,
     design_voice_previews,
+    gemini_voice_options,
     generate_scene_audio,
     save_design_and_assign,
     speak_text,
@@ -59,8 +60,16 @@ async def _run(action: str, work: Callable[[], T]) -> T:
 
 
 @router.get("/voices", response_model=list[VoiceOptionSchema])
-async def get_voices(search: str | None = None) -> list[VoiceOptionSchema]:
-    """Voices the ElevenLabs key can use: premade ones plus the account's cloned or designed voices."""
+async def get_voices(search: str | None = None, provider: Literal["elevenlabs", "gemini"] = "elevenlabs") -> list[VoiceOptionSchema]:
+    """Voices the ElevenLabs key can use (premade plus the account's cloned or designed voices),
+    or with ``provider=gemini`` the Gemini 3.8 Flash preset voices."""
+    if provider == "gemini":
+        needle = (search or "").strip().casefold()
+        return [
+            VoiceOptionSchema(**voice) for voice in gemini_voice_options()
+            if not needle or needle in voice["name"].casefold() or needle in voice["description"].casefold()
+        ]
+
     def work() -> list[VoiceOptionSchema]:
         api_key = get_settings().elevenlabs_api_key
         if not api_key:
@@ -77,8 +86,11 @@ async def get_voices(search: str | None = None) -> list[VoiceOptionSchema]:
 
 @router.post("/speech", response_model=SpeechResponse)
 async def post_speech(payload: SpeakTextPayload) -> Any:
-    """Text to speech with any voice, outside a project. The audio is returned, not stored."""
-    return await _run("Speech generation", lambda: speak_text(payload.voice_id, payload.text, payload.language_code))
+    """Text to speech with ElevenLabs or Gemini, outside a project. The audio is returned, not stored."""
+    return await _run("Speech generation", lambda: speak_text(
+        payload.voice_id, payload.text, payload.language_code,
+        provider=payload.provider, style_instructions=payload.style_instructions,
+    ))
 
 
 @router.post("/voices/clone", response_model=CloneVoiceResponse, status_code=201)

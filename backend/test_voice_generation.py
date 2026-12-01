@@ -493,7 +493,7 @@ class SpeechTests(unittest.TestCase):
             response = TestClient(app).post("/api/story/audio/speech", json={"voice_id": "v1", "text": "Hello"})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), result)
-        service.assert_called_once_with("v1", "Hello", None)
+        service.assert_called_once_with("v1", "Hello", None, provider="elevenlabs", style_instructions=None)
 
     def test_endpoint_turns_validation_errors_into_400(self) -> None:
         from fastapi.testclient import TestClient
@@ -504,6 +504,117 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("3000", response.json()["detail"])
         synthesize.assert_not_called()
+
+    def test_endpoint_passes_the_gemini_choice(self) -> None:
+        from fastapi.testclient import TestClient
+        from main import app
+        from routers import audio as audio_router
+
+        result = {"audio_base64": "AAAA", "media_type": "audio/wav", "file_extension": "wav",
+                  "duration_seconds": 1.0, "model": "google/gemini-3.8-flash/text-to-speech", "characters": 5}
+        with patch.object(audio_router, "speak_text", return_value=result) as service:
+            response = TestClient(app).post("/api/story/audio/speech", json={
+                "voice_id": "Puck", "text": "Hello", "provider": "gemini", "style_instructions": "Cheerful",
+            })
+        self.assertEqual(response.status_code, 200, response.text)
+        service.assert_called_once_with("Puck", "Hello", None, provider="gemini", style_instructions="Cheerful")
+
+    def test_unknown_provider_is_rejected(self) -> None:
+        from fastapi.testclient import TestClient
+        from main import app
+
+        response = TestClient(app).post("/api/story/audio/speech", json={"voice_id": "v1", "text": "Hi", "provider": "other"})
+        self.assertEqual(response.status_code, 422)
+        with self.assertRaisesRegex(ValueError, "Unknown speech provider"):
+            vg.speak_text("v1", "Hi", provider="other")
+
+    def test_gemini_voice_list_needs_no_key(self) -> None:
+        from fastapi.testclient import TestClient
+        from main import app
+
+        client = TestClient(app)
+        voices = client.get("/api/story/audio/voices", params={"provider": "gemini"}).json()
+        self.assertEqual(len(voices), 30)
+        self.assertIn({"voice_id": "Kore", "name": "Kore", "category": "gemini", "description": "Firm",
+                       "preview_url": None, "labels": {"style": "Firm"}}, voices)
+        warm = client.get("/api/story/audio/voices", params={"provider": "gemini", "search": "warm"}).json()
+        self.assertEqual([voice["name"] for voice in warm], ["Sulafat"])
+
+
+def wav_bytes(seconds: float, rate: int = 24000) -> bytes:
+    import io
+    import wave
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(rate)
+        clip.writeframes(b"\x00\x00" * int(rate * seconds))
+    return buffer.getvalue()
+
+
+class GeminiSpeechTests(unittest.TestCase):
+    def test_gemini_speech_is_returned_as_wav_with_language_in_the_style(self) -> None:
+        import base64
+
+        audio = wav_bytes(1.5)
+        with patch.object(vg, "gemini_configured", return_value=True), \
+                patch.object(vg, "synthesize_gemini_speech", return_value=audio) as synthesize:
+            result = vg.speak_text(" puck ", "  Habari <laugh> yako?\n", "sw", provider="gemini",
+                                   style_instructions="  Warm and slow. ")
+        synthesize.assert_called_once_with("Habari <laugh> yako?", "Puck", "Speak in Swahili. Warm and slow.")
+        self.assertEqual(base64.b64decode(result["audio_base64"]), audio)
+        self.assertEqual((result["media_type"], result["file_extension"]), ("audio/wav", "wav"))
+        self.assertEqual(result["duration_seconds"], 1.5)
+        self.assertEqual(result["model"], "google/gemini-3.8-flash/text-to-speech")
+        self.assertEqual(result["characters"], len("Habari <laugh> yako?") + len("Speak in Swahili. Warm and slow."))
+
+    def test_no_style_sends_none(self) -> None:
+        with patch.object(vg, "gemini_configured", return_value=True), \
+                patch.object(vg, "synthesize_gemini_speech", return_value=b"not a wav") as synthesize:
+            result = vg.speak_text("Kore", "Hello", provider="gemini")
+        synthesize.assert_called_once_with("Hello", "Kore", None)
+        self.assertIsNone(result["duration_seconds"])
+
+    def test_bad_gemini_input_never_reaches_wavespeed(self) -> None:
+        with patch.object(vg, "synthesize_gemini_speech") as synthesize:
+            with patch.object(vg, "gemini_configured", return_value=False):
+                with self.assertRaisesRegex(ValueError, "WAVESPEED_API_KEY"):
+                    vg.speak_text("Kore", "Hello", provider="gemini")
+            with patch.object(vg, "gemini_configured", return_value=True):
+                with self.assertRaisesRegex(ValueError, "Gemini voices"):
+                    vg.speak_text("Rachel", "Hello", provider="gemini")
+                with self.assertRaisesRegex(ValueError, "Enter the text"):
+                    vg.speak_text("Kore", "  ", provider="gemini")
+                with self.assertRaisesRegex(ValueError, "under 8000"):
+                    vg.speak_text("Kore", "a" * 8001, provider="gemini")
+                with self.assertRaisesRegex(ValueError, "style instructions under 2000"):
+                    vg.speak_text("Kore", "Hello", "sw", provider="gemini", style_instructions="a" * 1995)
+            synthesize.assert_not_called()
+
+    def test_wavespeed_request_shape(self) -> None:
+        from services import gemini_tts
+
+        client = SimpleNamespace(run=lambda *args, **kwargs: None)
+        with patch.object(gemini_tts, "_create_wavespeed_client", return_value=client), \
+                patch.object(client, "run", return_value={"outputs": ["https://cdn/x.wav"]}) as run, \
+                patch.object(gemini_tts, "_download_file_bytes", return_value=b"RIFF") as download:
+            self.assertEqual(gemini_tts.synthesize_gemini_speech("Hi", "Kore", "Calm"), b"RIFF")
+        run.assert_called_once_with(
+            "google/gemini-3.8-flash/text-to-speech", {"text": "Hi", "voice": "Kore", "style_instructions": "Calm"},
+            timeout=gemini_tts.GEMINI_TTS_TIMEOUT_SECONDS,
+        )
+        download.assert_called_once_with("https://cdn/x.wav")
+
+    def test_wavespeed_failure_becomes_a_provider_error(self) -> None:
+        from services import gemini_tts
+        from services.wavespeed_service import WaveSpeedServiceError
+
+        client = SimpleNamespace(run=lambda *args, **kwargs: {"outputs": []})
+        with patch.object(gemini_tts, "_create_wavespeed_client", return_value=client):
+            with self.assertRaisesRegex(WaveSpeedServiceError, "no audio"):
+                gemini_tts.synthesize_gemini_speech("Hi", "Kore")
 
 
 class ClientTests(unittest.TestCase):

@@ -28,7 +28,8 @@ export function voiceDetails(voice: VoiceOption): string {
 }
 
 export function voiceLabel(voice: VoiceOption): string {
-  const details = voiceDetails(voice);
+  // Gemini presets have no labels, only a one-word character ("Firm", "Warm").
+  const details = voiceDetails(voice) || (voice.category === 'gemini' ? voice.description ?? '' : '');
   return details ? `${voice.name} (${details})` : voice.name;
 }
 

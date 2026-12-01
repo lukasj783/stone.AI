@@ -40,6 +40,16 @@ from services.elevenlabs_client import (
     save_designed_voice,
     synthesize_speech,
 )
+from services.gemini_tts import (
+    GEMINI_STYLE_MAX_CHARS,
+    GEMINI_TEXT_MAX_CHARS,
+    GEMINI_TTS_MODEL,
+    GEMINI_VOICES,
+    gemini_configured,
+    gemini_voice_name,
+    synthesize_gemini_speech,
+    wav_duration_seconds,
+)
 from services.script_config import ProjectTypeConfig, load_project_script_context
 
 
@@ -962,8 +972,27 @@ def _clean_description(description: str) -> str:
 SPEECH_TEXT_MAX_CHARS = 3000
 
 
-def speak_text(voice_id: str, text: str, language_code: str | None = None) -> dict[str, Any]:
-    """Text to speech outside any project: the audio comes back to the caller and is not stored."""
+ELEVENLABS_PROVIDER = PROVIDER
+GEMINI_PROVIDER = "gemini"
+SPEECH_PROVIDERS = (ELEVENLABS_PROVIDER, GEMINI_PROVIDER)
+
+
+def speak_text(
+    voice_id: str,
+    text: str,
+    language_code: str | None = None,
+    provider: str = ELEVENLABS_PROVIDER,
+    style_instructions: str | None = None,
+) -> dict[str, Any]:
+    """Text to speech outside any project: the audio comes back to the caller and is not stored.
+
+    ``provider`` picks ElevenLabs (any account voice, [tags] in the text) or Gemini 3.8 Flash
+    through WaveSpeed (a preset voice, delivery directed by ``style_instructions``).
+    """
+    if provider == GEMINI_PROVIDER:
+        return _speak_text_gemini(voice_id, text, language_code, style_instructions)
+    if provider != ELEVENLABS_PROVIDER:
+        raise ValueError(f"Unknown speech provider '{provider}': use one of {', '.join(SPEECH_PROVIDERS)}")
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise ValueError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in backend/.env")
@@ -993,6 +1022,47 @@ def speak_text(voice_id: str, text: str, language_code: str | None = None) -> di
         "model": settings.elevenlabs_model,
         "characters": len(spoken),
     }
+
+
+def _speak_text_gemini(
+    voice_id: str, text: str, language_code: str | None, style_instructions: str | None,
+) -> dict[str, Any]:
+    if not gemini_configured():
+        raise ValueError("WaveSpeed is not configured: set WAVESPEED_API_KEY in backend/.env")
+    voice = gemini_voice_name(voice_id)
+    if not voice:
+        raise ValueError("Choose one of the Gemini voices")
+    spoken = str(text or "").strip()
+    if not spoken:
+        raise ValueError("Enter the text to speak")
+    if len(spoken) > GEMINI_TEXT_MAX_CHARS:
+        raise ValueError(f"Keep the text under {GEMINI_TEXT_MAX_CHARS} characters, or split it into several clips")
+    # Gemini 3.8 has no language field: the language is asked for in the style instructions.
+    language = _language_name(_clean_text(language_code))
+    style = " ".join(part for part in (
+        f"Speak in {language}." if language else "",
+        str(style_instructions or "").strip(),
+    ) if part)
+    if len(style) > GEMINI_STYLE_MAX_CHARS:
+        raise ValueError(f"Keep the style instructions under {GEMINI_STYLE_MAX_CHARS} characters")
+    audio = synthesize_gemini_speech(spoken, voice, style or None)
+    return {
+        "audio_base64": base64.b64encode(audio).decode("ascii"),
+        "media_type": "audio/wav",
+        "file_extension": "wav",
+        "duration_seconds": wav_duration_seconds(audio),
+        "model": GEMINI_TTS_MODEL,
+        # Gemini bills the style instructions too.
+        "characters": len(spoken) + len(style),
+    }
+
+
+def gemini_voice_options() -> list[dict[str, Any]]:
+    return [
+        {"voice_id": name, "name": name, "category": GEMINI_PROVIDER, "description": character,
+         "preview_url": None, "labels": {"style": character}}
+        for name, character in GEMINI_VOICES.items()
+    ]
 
 
 def design_voice_previews(description: str, sample_text: str | None = None) -> list[dict[str, Any]]:

@@ -205,6 +205,16 @@ export function saveDesignedVoice(projectId: string, save: {
 
 /** Must match SPEECH_TEXT_MAX_CHARS in backend/services/voice_generation.py. */
 export const SPEECH_TEXT_MAX_CHARS = 3000;
+/** Must match GEMINI_TEXT_MAX_CHARS / GEMINI_STYLE_MAX_CHARS in backend/services/gemini_tts.py. */
+export const GEMINI_SPEECH_TEXT_MAX_CHARS = 8000;
+export const GEMINI_STYLE_MAX_CHARS = 2000;
+
+/** Who speaks the text: ElevenLabs (account voices, [tags]) or Gemini 3.8 Flash via WaveSpeed (preset voices, style instructions). */
+export type SpeechProvider = 'elevenlabs' | 'gemini';
+
+export function speechTextLimit(provider: SpeechProvider): number {
+  return provider === 'gemini' ? GEMINI_SPEECH_TEXT_MAX_CHARS : SPEECH_TEXT_MAX_CHARS;
+}
 
 export interface SpeechResult {
   /** Base64 audio; play it as a data: URL. Nothing is stored on the server. */
@@ -216,17 +226,34 @@ export interface SpeechResult {
   characters: number;
 }
 
-/** Text to speech with any voice, outside a project. */
-export function speakText(voiceId: string, text: string, languageCode?: string | null): Promise<SpeechResult> {
+/** Text to speech with any voice, outside a project. `styleInstructions` is used by Gemini only. */
+export function speakText(
+  voiceId: string,
+  text: string,
+  languageCode?: string | null,
+  options: { provider?: SpeechProvider; styleInstructions?: string } = {},
+): Promise<SpeechResult> {
+  const provider = options.provider ?? 'elevenlabs';
   return request<SpeechResult>('/speech', {
     method: 'POST',
-    body: JSON.stringify({ voice_id: voiceId, text, language_code: languageCode || null }),
+    body: JSON.stringify({
+      voice_id: voiceId,
+      text,
+      language_code: languageCode || null,
+      provider,
+      style_instructions: provider === 'gemini' ? options.styleInstructions?.trim() || null : null,
+    }),
   }, 'Speech generation failed');
 }
 
-export function listVoices(search?: string): Promise<VoiceOption[]> {
-  const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-  return request<VoiceOption[]>(`/voices${query}`, undefined, 'Failed to load ElevenLabs voices');
+/** ElevenLabs account voices, or with provider 'gemini' the 30 Gemini preset voices. */
+export function listVoices(search?: string, provider: SpeechProvider = 'elevenlabs'): Promise<VoiceOption[]> {
+  const params = new URLSearchParams();
+  if (search?.trim()) params.set('search', search.trim());
+  if (provider !== 'elevenlabs') params.set('provider', provider);
+  const query = params.toString() ? `?${params}` : '';
+  const label = provider === 'gemini' ? 'Gemini' : 'ElevenLabs';
+  return request<VoiceOption[]>(`/voices${query}`, undefined, `Failed to load ${label} voices`);
 }
 
 export function getAudioOverview(projectId: string): Promise<AudioOverview> {
