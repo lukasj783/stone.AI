@@ -47,6 +47,16 @@ export interface AudioSceneSummary {
   sort_order: number;
   line_count: number;
   generated_count: number;
+  /** Voiced lines whose clip no longer matches the script or the chosen voice. */
+  stale_count: number;
+  /** Total length of the scene's clips. */
+  audio_seconds: number;
+  /** Who speaks in the scene, in order of their first line. */
+  speakers: string[];
+  location_type: string | null;
+  location: string | null;
+  time_of_day: string | null;
+  summary: string | null;
 }
 
 export interface AudioOverview {

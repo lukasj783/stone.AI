@@ -348,22 +348,42 @@ def _load_scene(supabase: Any, project_id: str, scene_id: str) -> dict[str, Any]
     return rows[0]
 
 
-def _load_existing_lines(supabase: Any, project_id: str, scene_ids: Sequence[str]) -> list[dict[str, Any]]:
-    if not scene_ids:
-        return []
-    rows = as_records(supabase.table("voice_lines").select(
-        "id, scene_id, script_block_id, text, audio_asset_id, status, metadata, created_at"
-    ).eq("project_id", project_id).in_("scene_id", list(scene_ids)).execute().data)
-    asset_ids = [str(row["audio_asset_id"]) for row in rows if row.get("audio_asset_id")]
-    assets = {
-        str(asset["id"]): asset
-        for asset in as_records(
-            supabase.table("assets").select("id, url, duration_seconds, storage_path").in_("id", asset_ids).execute().data
-        )
-    } if asset_ids else {}
+VOICE_LINE_COLUMNS = "id, scene_id, script_block_id, text, audio_asset_id, status, metadata, created_at"
+PAGE_SIZE = 1000  # PostgREST returns at most this many rows per request
+# Ids per "in" lookup: hundreds of uuids in one request would make the URL too long.
+LOOKUP_CHUNK = 150
+
+
+def _fetch_all(query: Any) -> list[dict[str, Any]]:
+    """Every row of ``query(start, end)``, one page at a time."""
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = as_records(query(len(rows), len(rows) + PAGE_SIZE - 1).execute().data)
+        rows.extend(page)
+        if len(page) < PAGE_SIZE:
+            return rows
+
+
+def _with_assets(supabase: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach each voice line's audio asset as ``row["asset"]``."""
+    asset_ids = sorted({str(row["audio_asset_id"]) for row in rows if row.get("audio_asset_id")})
+    assets: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(asset_ids), LOOKUP_CHUNK):
+        for asset in as_records(supabase.table("assets").select("id, url, duration_seconds, storage_path").in_(
+            "id", asset_ids[start:start + LOOKUP_CHUNK]
+        ).execute().data):
+            assets[str(asset["id"])] = asset
     for row in rows:
         row["asset"] = assets.get(str(row.get("audio_asset_id") or ""))
     return rows
+
+
+def _load_existing_lines(supabase: Any, project_id: str, scene_ids: Sequence[str]) -> list[dict[str, Any]]:
+    if not scene_ids:
+        return []
+    rows = as_records(supabase.table("voice_lines").select(VOICE_LINE_COLUMNS).eq(
+        "project_id", project_id).in_("scene_id", list(scene_ids)).execute().data)
+    return _with_assets(supabase, rows)
 
 
 def _attach_existing(lines: list[PlannedLine], existing: Iterable[Mapping[str, Any]]) -> None:
@@ -548,9 +568,7 @@ def generate_scene_audio(project_id: str, scene_id: str, block_ids: Sequence[str
                     language_code=audio.language_code,
                 )
             except Exception as error:  # noqa: BLE001 - keep the other lines
-                result = RuntimeError(
-                    f"Audio was generated but could not be saved to the '{settings.audio_storage_bucket}' bucket: {error}"
-                )
+                result = _save_failed(settings.audio_storage_bucket, error)
         if isinstance(result, Exception):
             errors.append(result)
             line.error = str(result)
@@ -573,6 +591,77 @@ def generate_scene_audio(project_id: str, scene_id: str, block_ids: Sequence[str
     ).payload()
 
 
+def _save_failed(bucket: str, error: Exception) -> RuntimeError:
+    return RuntimeError(f"Audio was generated but could not be saved to the '{bucket}' bucket: {error}")
+
+
+def plan_project_lines(project_id: str) -> list[PlannedLine]:
+    """Every scene's planned lines in script order, each with its newest clip attached.
+
+    Reads page by page, so it works for scripts with more than 1000 blocks or clips.
+    """
+    supabase = require_supabase_client()
+    context = load_project_script_context(project_id)
+    audio = project_audio_settings(context.project)
+    index = CharacterIndex.build(as_records(
+        supabase.table("characters").select(CHARACTER_COLUMNS).eq("project_id", project_id).execute().data
+    ))
+    scenes = _fetch_all(lambda start, end: supabase.table("scenes").select("id, sort_order, is_leaf").eq(
+        "project_id", project_id).order("sort_order").range(start, end))
+    blocks = _fetch_all(lambda start, end: supabase.table("script_blocks").select(BLOCK_COLUMNS).eq(
+        "project_id", project_id).order("sort_order").range(start, end))
+    blocks_by_scene: dict[str, list[dict[str, Any]]] = {}
+    for block in blocks:
+        blocks_by_scene.setdefault(str(block.get("scene_id") or ""), []).append(block)
+
+    lines: list[PlannedLine] = []
+    for scene in scenes:
+        if scene.get("is_leaf") is not False:
+            lines.extend(plan_scene_lines(blocks_by_scene.get(str(scene["id"]), []), context.type_config, index, audio))
+    existing = _fetch_all(lambda start, end: supabase.table("voice_lines").select(VOICE_LINE_COLUMNS).eq(
+        "project_id", project_id).order("created_at").range(start, end))
+    _attach_existing(lines, _with_assets(supabase, existing))
+    return lines
+
+
+def voice_one_line(project_id: str, scene_id: str, block_id: str) -> dict[str, Any]:
+    """Speak one script line and replace its earlier clip: one step of a project-wide batch.
+
+    The scene is planned again first, so the latest script and voice choices are used.
+    ``outcome`` is "voiced", "up_to_date" (its clip already matches, nothing is spent) or
+    "gone" (the line was deleted or is no longer spoken). Provider errors are raised as-is,
+    so the batch can tell a busy ElevenLabs (retry later) from an empty quota (stop).
+    """
+    settings = get_settings()
+    if not settings.elevenlabs_api_key:
+        raise ValueError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in backend/.env")
+    supabase, audio, lines, existing = _scene_plan(project_id, scene_id)
+    line = next((planned for planned in lines if planned.block_id == block_id), None)
+    if line is None:
+        return {"outcome": "gone", "characters": 0}
+    if line.audio_url and not line.is_stale:
+        return {"outcome": "up_to_date", "characters": 0}
+    if not line.voice_id:
+        raise ValueError(missing_voice_message([line.speaker]))
+
+    clip = synthesize_speech(
+        api_key=settings.elevenlabs_api_key, voice_id=line.voice_id, text=line.text,
+        model_id=settings.elevenlabs_model, output_format=settings.elevenlabs_output_format,
+        language_code=audio.language_code,
+    )
+    try:
+        _save_line(
+            supabase, project_id=project_id, line=line, audio=clip, model_id=settings.elevenlabs_model,
+            output_format=settings.elevenlabs_output_format, bucket=settings.audio_storage_bucket,
+            language_code=audio.language_code,
+        )
+    except Exception as error:
+        raise _save_failed(settings.audio_storage_bucket, error) from error
+    _remove_lines(supabase, settings.audio_storage_bucket,
+                  [row for row in existing if str(row.get("script_block_id") or "") == block_id])
+    return {"outcome": "voiced", "characters": len(line.text)}
+
+
 # ---------------------------------------------------------------- cast and settings
 
 
@@ -584,7 +673,7 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
     characters = as_records(supabase.table("characters").select(CHARACTER_COLUMNS).eq("project_id", project_id).execute().data)
     index = CharacterIndex.build(characters)
     scenes = as_records(supabase.table("scenes").select(
-        "id, slugline_raw, title, sort_order, is_leaf"
+        "id, slugline_raw, title, sort_order, is_leaf, location_type, location, time_of_day, summary"
     ).eq("project_id", project_id).order("sort_order").execute().data)
     scenes = [scene for scene in scenes if scene.get("is_leaf") is not False]
     blocks = as_records(supabase.table("script_blocks").select(BLOCK_COLUMNS).eq(
@@ -592,10 +681,9 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
     blocks_by_scene: dict[str, list[dict[str, Any]]] = {}
     for block in blocks:
         blocks_by_scene.setdefault(str(block.get("scene_id") or ""), []).append(block)
-    generated: dict[str, set[str]] = {}
+    clips_by_scene: dict[str, list[dict[str, Any]]] = {}
     for row in _load_existing_lines(supabase, project_id, [str(scene["id"]) for scene in scenes]):
-        if row.get("status") == "complete" and row.get("script_block_id"):
-            generated.setdefault(str(row["scene_id"]), set()).add(str(row["script_block_id"]))
+        clips_by_scene.setdefault(str(row.get("scene_id") or ""), []).append(row)
 
     line_counts: dict[str, int] = {}
     unmatched: list[str] = []
@@ -604,6 +692,7 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
     for scene in scenes:
         scene_id = str(scene["id"])
         lines = plan_scene_lines(blocks_by_scene.get(scene_id, []), context.type_config, index, audio)
+        _attach_existing(lines, clips_by_scene.get(scene_id, []))
         for line in lines:
             if line.character_id:
                 line_counts[line.character_id] = line_counts.get(line.character_id, 0) + 1
@@ -612,13 +701,21 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
                     unmatched.append(line.speaker)
             else:
                 narrator_lines += 1
-        done = generated.get(scene_id, set())
+        voiced = [line for line in lines if line.audio_url]
         scene_rows.append({
             "id": scene_id,
             "title": str(scene.get("slugline_raw") or scene.get("title") or "Untitled"),
             "sort_order": int(scene.get("sort_order") or 0),
             "line_count": len(lines),
-            "generated_count": sum(1 for line in lines if line.block_id in done),
+            "generated_count": len(voiced),
+            # Clips made from older text or another voice: "Generate speech" replaces them.
+            "stale_count": sum(1 for line in voiced if line.is_stale),
+            "audio_seconds": round(sum(line.duration_seconds or 0.0 for line in voiced), 3),
+            "speakers": list(dict.fromkeys(line.speaker for line in lines)),
+            "location_type": _clean_text(scene.get("location_type")),
+            "location": _clean_text(scene.get("location")),
+            "time_of_day": _clean_text(scene.get("time_of_day")),
+            "summary": _clean_text(scene.get("summary")),
         })
 
     cast: list[dict[str, Any]] = []

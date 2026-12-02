@@ -12,6 +12,7 @@ from routers.storyboard_batches import router as storyboard_batches_router
 from routers.script_engine import router as script_engine_router
 from routers.entity_references import router as entity_references_router
 from routers.audio import router as audio_router
+from routers.speech_batches import router as speech_batches_router
 
 
 app = FastAPI(title="Qwen Image API")
@@ -34,6 +35,7 @@ app.include_router(storyboard_batches_router)
 app.include_router(script_engine_router)
 app.include_router(entity_references_router)
 app.include_router(audio_router)
+app.include_router(speech_batches_router)
 
 
 @app.get("/")

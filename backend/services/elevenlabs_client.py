@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+from core.provider_errors import ProviderServiceError
+
 
 API_BASE_URL = "https://api.elevenlabs.io"
 TTS_TIMEOUT_SECONDS = 180.0
@@ -24,12 +26,23 @@ VOICES_TIMEOUT_SECONDS = 30.0
 MAX_VOICES_PAGE_SIZE = 100
 
 
-class ElevenLabsError(RuntimeError):
-    """An ElevenLabs request failed; the message is safe to show to the user."""
+class ElevenLabsError(ProviderServiceError):
+    """An ElevenLabs request failed; the message is safe to show to the user.
 
-    def __init__(self, message: str, status_code: int | None = None) -> None:
-        super().__init__(message)
+    As a ``ProviderServiceError`` it is classified like other paid providers: a 429 is a
+    passing rate limit, "quota_exceeded" means the account is out of credit.
+    """
+
+    provider = "ElevenLabs"
+
+    def __init__(self, message: str, status_code: int | None = None, provider_message: str | None = None) -> None:
+        super().__init__(message, status=status_code, provider_message=provider_message)
         self.status_code = status_code
+
+
+def _failed(response: httpx.Response) -> ElevenLabsError:
+    # The raw body keeps ElevenLabs' status words ("quota_exceeded") for classification.
+    return ElevenLabsError(_error_message(response), response.status_code, (response.text or "")[:2000])
 
 
 @dataclass(frozen=True)
@@ -113,7 +126,7 @@ def synthesize_speech(
     except httpx.HTTPError as error:
         raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
     if response.status_code >= 400:
-        raise ElevenLabsError(_error_message(response), response.status_code)
+        raise _failed(response)
     if not response.content:
         raise ElevenLabsError("ElevenLabs returned no audio")
     return response.content
@@ -146,7 +159,7 @@ def clone_voice(
     except httpx.HTTPError as error:
         raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
     if response.status_code >= 400:
-        raise ElevenLabsError(_error_message(response), response.status_code)
+        raise _failed(response)
     payload = response.json()
     voice_id = payload.get("voice_id") if isinstance(payload, dict) else None
     if not voice_id:
@@ -161,7 +174,7 @@ def _post_json(url: str, api_key: str, body: dict[str, Any], client: httpx.Clien
     except httpx.HTTPError as error:
         raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
     if response.status_code >= 400:
-        raise ElevenLabsError(_error_message(response), response.status_code)
+        raise _failed(response)
     try:
         return response.json()
     except ValueError as error:
@@ -235,6 +248,40 @@ def save_designed_voice(
     return str(voice_id)
 
 
+@dataclass(frozen=True)
+class ElevenLabsQuota:
+    """Characters used and allowed this billing period (``GET /v1/user/subscription``)."""
+
+    tier: str | None
+    used: int
+    limit: int
+    # False: the account stops at the limit instead of billing extra characters.
+    can_extend: bool
+
+    @property
+    def remaining(self) -> int:
+        return max(0, self.limit - self.used)
+
+
+def get_quota(*, api_key: str, client: httpx.Client | None = None) -> ElevenLabsQuota:
+    request = dict(url=f"{API_BASE_URL}/v1/user/subscription", headers=_headers(api_key), timeout=VOICES_TIMEOUT_SECONDS)
+    try:
+        response = client.get(**request) if client else httpx.get(**request)
+    except httpx.HTTPError as error:
+        raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
+    if response.status_code >= 400:
+        raise _failed(response)
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ElevenLabsError("ElevenLabs returned an unreadable subscription")
+    return ElevenLabsQuota(
+        tier=str(payload["tier"]) if payload.get("tier") else None,
+        used=int(payload.get("character_count") or 0),
+        limit=int(payload.get("character_limit") or 0),
+        can_extend=bool(payload.get("can_extend_character_limit")),
+    )
+
+
 def list_voices(*, api_key: str, search: str | None = None, client: httpx.Client | None = None) -> list[ElevenLabsVoice]:
     """Voices this API key can use: premade voices plus the account's own."""
     params: dict[str, Any] = {"page_size": MAX_VOICES_PAGE_SIZE}
@@ -249,7 +296,7 @@ def list_voices(*, api_key: str, search: str | None = None, client: httpx.Client
     except httpx.HTTPError as error:
         raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
     if response.status_code >= 400:
-        raise ElevenLabsError(_error_message(response), response.status_code)
+        raise _failed(response)
 
     voices: list[ElevenLabsVoice] = []
     payload = response.json()

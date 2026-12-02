@@ -23,7 +23,7 @@ ELEVENLABS_API_KEY=<your-elevenlabs-api-key>
 # Optional:
 ELEVENLABS_MODEL=eleven_v4              # eleven_v4_turbo for low-latency use
 ELEVENLABS_OUTPUT_FORMAT=mp3_44100_128
-ELEVENLABS_MAX_CONCURRENCY=2            # parallel requests; your plan caps this
+ELEVENLABS_MAX_CONCURRENCY=2            # parallel requests; your plan caps this (Starter: 3)
 AUDIO_STORAGE_BUCKET=output-audio
 ```
 
@@ -105,6 +105,33 @@ Set `STORYBOARD_FALLBACK=off` in production, or whenever the backend runs as mor
 process: the fallback keeps its work in one process's memory, so another process would report
 its batches as stopped. With it off, starting a batch while Celery is down returns a clear error
 (HTTP 503), and a running batch waits in Redis until the workers come back.
+
+## Generate speech for all scenes at once (speech batches)
+
+Apply `supabase/migrations/20261201090000_speech_batches.sql`. **Generate speech for all scenes at once** on the
+Voices page speaks every line that has no clip yet, or whose clip no longer matches its text
+or voice; lines that are already up to date are skipped and not paid for again. Each line is
+one job and one ElevenLabs request, so the whole project shares one limit:
+
+```env
+ELEVENLABS_MAX_CONCURRENCY=3   # lines spoken at once; match your ElevenLabs plan
+```
+
+ElevenLabs caps parallel requests by plan (roughly Free 2, Starter 3, Creator 5, Pro 10,
+Scale 15); more workers than that only gets "too many requests". Lines that get it wait and
+retry (4 s, 8 s, 16 s... up to 6 times). Running out of characters or a rejected key stops
+the batch, since every other line would fail too; **Retry failed** carries on later.
+Before starting, the dialog shows the characters needed and what is left of the month's quota.
+
+Lines run on the `speech` Celery queue when Redis and the speech worker run (started by
+`run_storyboard_workers.py` with the storyboard workers), otherwise on threads inside the
+backend; `STORYBOARD_FALLBACK=off` turns that fallback off for speech too.
+
+- `GET /api/story/audio/batches/preflight?project_id=...` lines to speak, skipped, characters, quota
+- `POST /api/story/audio/batches` `{project_id}` start
+- `GET /api/story/audio/batches/active?project_id=...` the running batch, if any
+- `GET /api/story/audio/batches/{id}?project_id=...` progress
+- `POST /api/story/audio/batches/{id}/retry-failed` and `/cancel` `{project_id}`
 
 ## Objects and Environments (profiles and object sheets)
 

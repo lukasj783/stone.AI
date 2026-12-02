@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, CheckCircle2, Copy, Mic2, Play, RefreshCw, Sparkles, Square, Volume2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, AudioLines, CheckCircle2, Copy, Mic2, Play, RefreshCw, Sparkles, Square, Volume2, Wand2, X } from 'lucide-react';
 import {
   type AudioLine,
   type AudioOverview,
@@ -18,8 +18,15 @@ import {
 } from '@/lib/api/audio';
 import { CloneVoiceForm } from '@/components/audio/CloneVoiceForm';
 import { DesignVoiceForm } from '@/components/audio/DesignVoiceForm';
+import { NARRATOR_GAP_ID, castReadiness } from '@/components/audio/castReadiness';
+import { GenerateAllSpeechDialog, SpeechBatchProgress } from '@/components/audio/GenerateAllSpeech';
 import { LANGUAGES, TaggedText, VoiceSelect, errorText } from '@/components/audio/shared';
+import { useSpeechBatch } from '@/components/audio/useSpeechBatch';
+import { VoiceSceneSelect } from '@/components/audio/VoiceSceneSelect';
+import type { SceneActivity } from '@/components/studio/workspace/StoryboardSceneSelect';
+import { loadStoryboardSceneOverview } from '@/lib/storyboardSceneOverview';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import type { SpeechBatch } from '@/lib/api/speech-batches';
 
 interface VoicesProps { projectId: string | null; }
 
@@ -75,6 +82,44 @@ export function Voices({ projectId }: VoicesProps) {
 
   useEffect(() => { void loadOverview(); }, [loadOverview]);
   useEffect(() => { void loadScene(); }, [loadScene]);
+
+  // The scene picker shows each scene's first storyboard frame, when it has one.
+  const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    loadStoryboardSceneOverview(projectId)
+      .then((scenes) => {
+        if (cancelled) return;
+        setThumbnails(Object.fromEntries(scenes.flatMap((scene) => (scene.thumbnailUrl ? [[scene.id, scene.thumbnailUrl]] : []))));
+      })
+      .catch(() => undefined); // thumbnails are a nicety: the picker works without them
+    return () => { cancelled = true; };
+  }, [projectId]);
+
+  // "Generate speech for all scenes at once": as lines finish, refresh the per-scene counts and the open scene.
+  const [showAllDialog, setShowAllDialog] = useState(false);
+  // Shown when "Generate speech for all scenes at once" is clicked while some speaking characters have no voice.
+  const [showVoiceGaps, setShowVoiceGaps] = useState(false);
+  const lastFinished = useRef<string | null>(null);
+  const reportBatchError = useCallback((reason: Error | string) => setError(reason), []);
+  const refreshFromBatch = useCallback((batch: SpeechBatch) => {
+    const finished = `${batch.batch_id}:${batch.completed_lines}:${batch.status}`;
+    if (finished === lastFinished.current) return;
+    const first = lastFinished.current === null;
+    lastFinished.current = finished;
+    if (first && batch.completed_lines === 0) return;
+    if (projectId) void getAudioOverview(projectId).then(setOverview).catch(() => undefined);
+    if (projectId && selectedSceneId && batch.scenes.some((scene) => scene.scene_id === selectedSceneId)) {
+      void getSceneAudio(projectId, selectedSceneId).then(setSceneAudio).catch(() => undefined);
+    }
+  }, [projectId, selectedSceneId]);
+  const speechBatch = useSpeechBatch(projectId, reportBatchError, refreshFromBatch);
+  const startAll = async () => {
+    stopScene();
+    setError(null);
+    if (await speechBatch.start()) setShowAllDialog(false);
+  };
   useEffect(() => () => { previewRef.current?.pause(); sceneAudioRef.current?.pause(); }, []);
 
   const voicedLines = useMemo(() => (sceneAudio?.lines ?? []).filter((line) => line.audio_url), [sceneAudio]);
@@ -175,9 +220,33 @@ export function Voices({ projectId }: VoicesProps) {
 
   const selectedScene = overview?.scenes.find((scene) => scene.id === selectedSceneId) ?? null;
   const missing = sceneAudio?.missing_voices ?? [];
-  const busy = generating !== null;
+  // A running batch already uses every ElevenLabs slot the plan allows.
+  const busy = generating !== null || speechBatch.active;
+  const sceneTitle = (sceneId: string) => {
+    const index = overview?.scenes.findIndex((scene) => scene.id === sceneId) ?? -1;
+    return index >= 0 && overview ? `Scene ${index + 1}` : 'A scene';
+  };
   const speakingCast = overview?.cast.filter((member) => member.line_count > 0) ?? [];
   const silentCast = overview?.cast.filter((member) => member.line_count === 0) ?? [];
+  // Every voice the script uses must be set before all scenes are spoken at once.
+  const readiness = overview ? castReadiness(overview) : null;
+  const guideVoices = showVoiceGaps && readiness !== null && !readiness.ready;
+  const needsVoice = (id: string) => guideVoices && readiness.missing.some((gap) => gap.id === id);
+  const openGenerateAll = () => {
+    if (readiness && !readiness.ready) { setShowVoiceGaps(true); return; }
+    setShowVoiceGaps(false);
+    setShowAllDialog(true);
+  };
+  // Scene picker badges: what a running batch (or this page) is speaking, and lines that failed.
+  const sceneActivity: Record<string, SceneActivity> = {};
+  const failedLines: Record<string, number> = {};
+  for (const scene of speechBatch.batch?.scenes ?? []) {
+    const finished = scene.completed_lines + scene.failed_lines;
+    if (speechBatch.active && finished < scene.total_lines) sceneActivity[scene.scene_id] = finished === 0 ? 'queued' : 'generating';
+    if (!speechBatch.active && scene.failed_lines > 0) failedLines[scene.scene_id] = scene.failed_lines;
+  }
+  if (generating !== null && selectedSceneId) sceneActivity[selectedSceneId] = 'generating';
+  const showVoiceRow = (id: string) => document.getElementById(`voice-row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   return <div className="h-full overflow-auto px-6 py-7 lg:px-8"><div className="mx-auto max-w-7xl">
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800 pb-5">
@@ -187,10 +256,64 @@ export function Voices({ projectId }: VoicesProps) {
           Narration and character dialogue with ElevenLabs{overview ? <> (<span className="font-mono text-zinc-400">{overview.model}</span>)</> : null}. Parentheticals become audio tags such as <span className="font-mono text-violet-300">[whispers]</span>.
         </p>
       </div>
-      <button type="button" onClick={() => void loadOverview()} disabled={isLoading} className="inline-flex h-9 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-semibold text-zinc-300">
-        <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />Refresh
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => void loadOverview()} disabled={isLoading} className="inline-flex h-9 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-semibold text-zinc-300">
+          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />Refresh
+        </button>
+        {readiness && readiness.needed > 0 && <span
+          className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold ${readiness.ready
+            ? 'border-emerald-500/30 text-emerald-300' : 'border-amber-500/30 text-amber-300'}`}
+          title={readiness.ready ? 'Every speaking character has a voice' : 'Speaking characters with a voice'}>
+          {readiness.ready ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+          Voices {readiness.voiced}/{readiness.needed}
+        </span>}
+        <button type="button" onClick={openGenerateAll} disabled={!overview?.configured || busy || !overview?.scenes.length}
+          title={readiness && !readiness.ready
+            ? 'Give every speaking character a voice first'
+            : "Speak every scene's lines in the background, skipping lines that are already up to date"}
+          className="inline-flex h-9 items-center gap-2 rounded-md bg-violet-600 px-3 text-xs font-semibold text-white disabled:bg-zinc-800 disabled:text-zinc-500">
+          <AudioLines className="h-3.5 w-3.5" />Generate speech for all scenes at once
+        </button>
+      </div>
     </header>
+
+    {showVoiceGaps && readiness && (guideVoices ? (
+      <section role="alert" className="mb-5 flex items-start gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="font-semibold">Give every speaking character a voice before generating speech for all scenes</p>
+          <p className="text-xs leading-5 text-amber-200/80">
+            All scenes are spoken at once, so each speaker needs their voice first. That way every character sounds the same in every scene.
+          </p>
+          {readiness.missing.length > 0 && <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-amber-200/80">Still needs a voice:</span>
+            {readiness.missing.map((gap) => <button key={gap.id} type="button" onClick={() => showVoiceRow(gap.id)}
+              className="rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/20">{gap.name}</button>)}
+          </div>}
+          {readiness.missing.length > 0 && <p className="text-xs leading-5 text-amber-200/80">
+            For each one, choose a voice from the list, or use <Sparkles className="inline h-3 w-3" /> Design (made from the character&apos;s profile) or <Copy className="inline h-3 w-3" /> Clone (from recordings) next to the name.
+          </p>}
+          {readiness.unmatched.length > 0 && <p className="text-xs leading-5 text-amber-200/80">
+            <span className="font-semibold text-amber-100">{readiness.unmatched.join(', ')}</span> {readiness.unmatched.length === 1 ? 'speaks' : 'speak'} in the script but {readiness.unmatched.length === 1 ? 'has' : 'have'} no character profile. Extract characters on the Characters page, then give {readiness.unmatched.length === 1 ? 'them a voice' : 'each a voice'} here.
+          </p>}
+        </div>
+        <button type="button" onClick={() => setShowVoiceGaps(false)} aria-label="Dismiss" className="text-amber-300 hover:text-amber-100"><X className="h-4 w-4" /></button>
+      </section>
+    ) : (
+      <section className="mb-5 flex items-center gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <CheckCircle2 className="h-4 w-4 shrink-0" />
+        <span className="flex-1">Every speaking character has a voice. You can generate speech for all scenes now.</span>
+        <button type="button" onClick={openGenerateAll} disabled={busy} className="inline-flex h-8 items-center gap-2 rounded-md bg-violet-600 px-3 text-xs font-semibold text-white disabled:opacity-50">
+          <AudioLines className="h-3.5 w-3.5" />Generate speech for all scenes at once
+        </button>
+        <button type="button" onClick={() => setShowVoiceGaps(false)} aria-label="Dismiss"><X className="h-4 w-4" /></button>
+      </section>
+    ))}
+
+    {showAllDialog && <GenerateAllSpeechDialog projectId={projectId} isStarting={speechBatch.isBusy}
+      onCancel={() => setShowAllDialog(false)} onConfirm={() => void startAll()} />}
+    {speechBatch.batch && <SpeechBatchProgress batch={speechBatch.batch} isBusy={speechBatch.isBusy} sceneTitle={sceneTitle}
+      onCancel={() => void speechBatch.cancel()} onRetryFailed={() => void speechBatch.retryFailed()} onDismiss={speechBatch.dismiss} />}
 
     <ErrorBanner error={error} onDismiss={() => setError(null)} className="mb-5 rounded-md" />
     {notice && <div className="mb-5 flex items-start gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
@@ -203,8 +326,9 @@ export function Voices({ projectId }: VoicesProps) {
 
     {isLoading && !overview ? <div className="flex min-h-72 items-center justify-center gap-3 text-sm text-zinc-500"><RefreshCw className="h-5 w-5 animate-spin" />Loading voices...</div> : overview && <div className="grid gap-6 xl:grid-cols-[24rem_minmax(0,1fr)]">
       <aside className="space-y-6">
-        <section className="border border-zinc-800 bg-zinc-950 p-4">
+        <section id={`voice-row-${NARRATOR_GAP_ID}`} className={`border bg-zinc-950 p-4 ${needsVoice(NARRATOR_GAP_ID) ? 'border-amber-500/60 ring-1 ring-amber-500/40' : 'border-zinc-800'}`}>
           <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Narration</h2>
+          {needsVoice(NARRATOR_GAP_ID) && <p className="mt-2 text-[11px] text-amber-300">The narrator reads {overview.narrator_line_count} line{overview.narrator_line_count === 1 ? '' : 's'}: choose, design or clone a narrator voice.</p>}
           <label className="mt-3 block text-xs text-zinc-400">Narrator voice
             <span className="ml-1 text-zinc-600">({overview.narrator_line_count} unattributed line{overview.narrator_line_count === 1 ? '' : 's'})</span>
           </label>
@@ -251,10 +375,15 @@ export function Voices({ projectId }: VoicesProps) {
           <ul className="mt-3 space-y-3">
             {[...speakingCast, ...silentCast].map((member) => {
               const profile = Object.values(member.voice_profile).filter(Boolean).join(' · ');
-              return <li key={member.character_id} className={member.line_count === 0 ? 'opacity-60' : ''}>
+              const highlighted = needsVoice(member.character_id);
+              return <li key={member.character_id} id={`voice-row-${member.character_id}`}
+                className={`${member.line_count === 0 ? 'opacity-60' : ''} ${highlighted ? '-mx-2 rounded-md bg-amber-500/5 px-2 py-1.5 ring-1 ring-amber-500/50' : ''}`}>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-sm font-semibold text-zinc-200">{member.name}</span>
-                  <span className="shrink-0 text-[11px] text-zinc-500">{member.line_count} line{member.line_count === 1 ? '' : 's'}</span>
+                  <span className="flex shrink-0 items-baseline gap-2 text-[11px] text-zinc-500">
+                    {member.line_count > 0 && !member.voice_id && <span className="font-semibold text-amber-300">Needs a voice</span>}
+                    {member.line_count} line{member.line_count === 1 ? '' : 's'}
+                  </span>
                 </div>
                 {profile && <p className="truncate text-[11px] text-zinc-500" title={profile}>{profile}</p>}
                 {member.voice_is_designed && <p className="mt-0.5 text-[10px] uppercase tracking-wide text-sky-300">Designed voice</p>}
@@ -280,13 +409,13 @@ export function Voices({ projectId }: VoicesProps) {
 
       <section className="min-w-0 border border-zinc-800 bg-zinc-950">
         <div className="flex flex-wrap items-center gap-3 border-b border-zinc-800 p-4">
-          <select value={selectedSceneId ?? ''} onChange={(event) => { stopScene(); setSelectedSceneId(event.target.value || null); }}
-            className="h-9 min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-sm text-zinc-200">
-            {overview.scenes.length === 0 && <option value="">No scenes yet</option>}
-            {overview.scenes.map((scene, index) => <option key={scene.id} value={scene.id}>
-              {index + 1}. {scene.title} — {scene.generated_count}/{scene.line_count} voiced
-            </option>)}
-          </select>
+          <div className="min-w-0 flex-1">
+            {overview.scenes.length === 0
+              ? <span className="text-sm text-zinc-500">No scenes yet</span>
+              : <VoiceSceneSelect scenes={overview.scenes} value={selectedSceneId} disabled={generating !== null}
+                thumbnails={thumbnails} sceneActivity={sceneActivity} failedLines={failedLines}
+                onChange={(sceneId) => { stopScene(); setSelectedSceneId(sceneId); }} />}
+          </div>
           {voicedLines.length > 0 && (playingIndex === null
             ? <button type="button" onClick={() => playSceneFrom(0)} className="inline-flex h-9 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200"><Play className="h-3.5 w-3.5" />Play scene</button>
             : <button type="button" onClick={stopScene} className="inline-flex h-9 items-center gap-2 rounded-md border border-violet-500/50 bg-violet-500/10 px-3 text-xs font-semibold text-violet-200"><Square className="h-3.5 w-3.5" />Stop</button>)}

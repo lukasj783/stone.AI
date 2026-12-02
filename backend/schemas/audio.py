@@ -101,6 +101,16 @@ class AudioSceneSummarySchema(BaseModel):
     sort_order: int = 0
     line_count: int = 0
     generated_count: int = 0
+    # Voiced lines whose clip no longer matches the script or the chosen voice.
+    stale_count: int = 0
+    # Total length of the scene's clips.
+    audio_seconds: float = 0.0
+    # Who speaks in the scene, in order of their first line.
+    speakers: list[str] = Field(default_factory=list)
+    location_type: str | None = None
+    location: str | None = None
+    time_of_day: str | None = None
+    summary: str | None = None
 
 
 class AudioOverviewResponse(BaseModel):
