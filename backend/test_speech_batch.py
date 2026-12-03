@@ -114,6 +114,24 @@ class OverviewSceneTests(ProjectDbTestCase):
         self.assertIsNone(two["location"])
 
 
+class OverviewCastTests(ProjectDbTestCase):
+    """The voice picker suggests voices from each character's gender, age and voice profile."""
+
+    def test_cast_members_carry_gender_age_and_their_edited_voice_profile(self) -> None:
+        self.db.tables["characters"][0].update({
+            "gender": "Male", "age": 62, "voice": {"tone": "gravelly", "accent": "Kenyan"},
+            "metadata": {**JOEL["metadata"], "manual_overrides": {"voice.tone": "warm", "gender": "male"}},
+        })
+        self.db.tables["characters"][1].update({"gender": "  ", "age": "about 30"})
+        cast = {member["character_id"]: member for member in vg.load_audio_overview("p1")["cast"]}
+        joel = cast["c-joel"]
+        self.assertEqual((joel["gender"], joel["age"]), ("male", 62))
+        # Edits made on the Characters page win over what the script extraction found.
+        self.assertEqual(joel["voice_profile"], {"tone": "warm", "accent": "Kenyan"})
+        amina = cast["c-amina"]
+        self.assertEqual((amina["gender"], amina["age"], amina["voice_profile"]), (None, None, {}))
+
+
 class VoiceOneLineTests(ProjectDbTestCase):
     def test_a_line_is_spoken_saved_and_its_old_clip_replaced(self) -> None:
         with patch.object(vg, "synthesize_speech", side_effect=self.fake_speech):

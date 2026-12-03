@@ -53,6 +53,19 @@ class ElevenLabsVoice:
     description: str | None = None
     preview_url: str | None = None
     labels: dict[str, str] | None = None
+    # Languages ElevenLabs has checked the voice speaks well ("en", "sw"), lower case, each once.
+    verified_languages: tuple[str, ...] = ()
+    # When the voice was added to the account; None for premade voices.
+    created_at_unix: int | None = None
+
+
+def _verified_languages(value: Any) -> tuple[str, ...]:
+    codes = (
+        str(entry["language"]).strip().lower()
+        for entry in (value if isinstance(value, list) else [])
+        if isinstance(entry, dict) and entry.get("language")
+    )
+    return tuple(dict.fromkeys(code for code in codes if code))
 
 
 DESIGN_TEXT_MIN_CHARS = 100
@@ -304,6 +317,7 @@ def list_voices(*, api_key: str, search: str | None = None, client: httpx.Client
         if not isinstance(item, dict) or not item.get("voice_id"):
             continue
         labels = item.get("labels")
+        created = item.get("created_at_unix")
         voices.append(ElevenLabsVoice(
             voice_id=str(item["voice_id"]),
             name=str(item.get("name") or item["voice_id"]),
@@ -311,5 +325,7 @@ def list_voices(*, api_key: str, search: str | None = None, client: httpx.Client
             description=item.get("description"),
             preview_url=item.get("preview_url"),
             labels={str(k): str(v) for k, v in labels.items() if v} if isinstance(labels, dict) else None,
+            verified_languages=_verified_languages(item.get("verified_languages")),
+            created_at_unix=created if isinstance(created, int) and not isinstance(created, bool) else None,
         ))
     return voices

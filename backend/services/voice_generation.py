@@ -72,6 +72,8 @@ _SHOUTED_WORD_PATTERN = re.compile(r"\b[A-Z][A-Z'’\-]{3,}\b")
 
 BLOCK_COLUMNS = "id, scene_id, block_type, content, character_id, character_name, parenthetical, dialogue_mode, metadata, sort_order"
 CHARACTER_COLUMNS = "id, name, tags, character_type, voice, metadata"
+# The Voices page cast also shows who the character is, so the voice picker can suggest voices.
+CAST_CHARACTER_COLUMNS = f"{CHARACTER_COLUMNS}, age, gender"
 
 
 @dataclass(frozen=True)
@@ -670,7 +672,7 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
     supabase = require_supabase_client()
     context = load_project_script_context(project_id)
     audio = project_audio_settings(context.project)
-    characters = as_records(supabase.table("characters").select(CHARACTER_COLUMNS).eq("project_id", project_id).execute().data)
+    characters = as_records(supabase.table("characters").select(CAST_CHARACTER_COLUMNS).eq("project_id", project_id).execute().data)
     index = CharacterIndex.build(characters)
     scenes = as_records(supabase.table("scenes").select(
         "id, slugline_raw, title, sort_order, is_leaf, location_type, location, time_of_day, summary"
@@ -722,6 +724,8 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
     for character in characters:
         voice = character_voice(character)
         clone = _clone_record(character)
+        # Script facts with the Characters page's edits layered over them.
+        profile = effective_character_profile(dict(character))
         cast.append({
             "voice_is_clone": clone is not None,
             "voice_is_designed": _voice_record(character, "design") is not None,
@@ -731,7 +735,9 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
             "character_type": str(character.get("character_type") or ""),
             "voice_id": voice.voice_id if voice else None,
             "voice_name": voice.voice_name if voice else None,
-            "voice_profile": character.get("voice") if isinstance(character.get("voice"), dict) else {},
+            "voice_profile": profile["voice"],
+            "gender": (_clean_text(profile.get("gender")) or "").lower() or None,
+            "age": _age_years(profile.get("age")),
             "line_count": line_counts.get(str(character["id"]), 0),
         })
     cast.sort(key=lambda member: (-int(member["line_count"] or 0), str(member["name"]).casefold()))
@@ -748,6 +754,17 @@ def load_audio_overview(project_id: str) -> dict[str, Any]:
         "unmatched_speakers": unmatched,
         "scenes": scene_rows,
     }
+
+
+def _age_years(value: Any) -> int | None:
+    """An age in years, or None when the profile gives none or only words ("about 30")."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip()) or None
+    return None
 
 
 def _load_character(supabase: Any, project_id: str, character_id: str) -> dict[str, Any]:

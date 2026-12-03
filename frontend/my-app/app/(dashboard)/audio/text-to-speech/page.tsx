@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioLines, Mic2, RefreshCw, Volume2 } from 'lucide-react';
+import { AudioLines, Mic2, RefreshCw } from 'lucide-react';
 import { SPEECH_TEXT_MAX_CHARS, type VoiceOption, listVoices, speakText } from '@/lib/api/audio';
 import { WaveformPlayer } from '@/components/audio/WaveformPlayer';
 import { EmptyState, ErrorBanner, HelpHint, NotConfiguredNotice, ToolPageHeader } from '@/components/audio/Feedback';
-import { LANGUAGES, TaggedText, VoiceSelect, errorText, isNotConfiguredError } from '@/components/audio/shared';
+import { LANGUAGES, TaggedText, errorText, isNotConfiguredError } from '@/components/audio/shared';
+import { useVoicePreview } from '@/components/audio/useVoicePreview';
+import { VoiceCombobox } from '@/components/audio/VoiceCombobox';
 import { cn } from '@/lib/utils';
 
 /** Delivery tags ElevenLabs v3/v4 understand inline. */
@@ -37,7 +39,7 @@ export default function TextToSpeechPage() {
   const [error, setError] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const previewRef = useRef<HTMLAudioElement | null>(null);
+  const preview = useVoicePreview(setError);
 
   const loadVoices = useCallback(async () => {
     setIsLoadingVoices(true);
@@ -54,7 +56,6 @@ export default function TextToSpeechPage() {
   }, []);
 
   useEffect(() => { void loadVoices(); }, [loadVoices]);
-  useEffect(() => () => previewRef.current?.pause(), []);
 
   const insertTag = (tag: string) => {
     const field = textRef.current;
@@ -68,13 +69,6 @@ export default function TextToSpeechPage() {
       field?.focus();
       field?.setSelectionRange(start + insert.length, start + insert.length);
     });
-  };
-
-  const previewVoice = () => {
-    if (!voice?.preview_url) return;
-    previewRef.current?.pause();
-    previewRef.current = new Audio(voice.preview_url);
-    void previewRef.current.play().catch(() => setError('The browser blocked audio playback. Click the page, then try again.'));
   };
 
   const generate = async () => {
@@ -119,27 +113,21 @@ export default function TextToSpeechPage() {
         >
           <div>
             <label htmlFor="tts-voice" className="block text-sm font-medium text-zinc-300">Voice</label>
-            <div className="mt-1.5 flex gap-2">
-              <VoiceSelect
+            <div className="mt-1.5 flex">
+              <VoiceCombobox
                 id="tts-voice"
+                label="Voice"
+                size="md"
                 voices={voices}
                 voiceId={voice?.voice_id ?? null}
                 voiceName={voice?.name ?? null}
+                preview={preview}
+                allowEmpty={false}
+                languageCode={language || null}
                 disabled={isLoadingVoices || notConfigured}
                 emptyLabel={isLoadingVoices ? 'Loading voices...' : 'Choose a voice'}
                 onChange={setVoice}
-                className="h-10 w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 disabled:opacity-50"
               />
-              <button
-                type="button"
-                onClick={previewVoice}
-                disabled={!voice?.preview_url}
-                title="Hear this voice"
-                aria-label="Hear this voice"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white disabled:opacity-40"
-              >
-                <Volume2 className="h-4 w-4" />
-              </button>
             </div>
           </div>
 

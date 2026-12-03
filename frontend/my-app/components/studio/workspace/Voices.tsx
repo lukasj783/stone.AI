@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, AudioLines, CheckCircle2, Copy, Mic2, Play, RefreshCw, Sparkles, Square, Volume2, Wand2, X } from 'lucide-react';
+import { AlertTriangle, AudioLines, CheckCircle2, Copy, Mic2, Play, RefreshCw, Sparkles, Square, Users, Wand2, X } from 'lucide-react';
 import {
   type AudioLine,
   type AudioOverview,
@@ -20,8 +20,10 @@ import { CloneVoiceForm } from '@/components/audio/CloneVoiceForm';
 import { DesignVoiceForm } from '@/components/audio/DesignVoiceForm';
 import { NARRATOR_GAP_ID, castReadiness } from '@/components/audio/castReadiness';
 import { GenerateAllSpeechDialog, SpeechBatchProgress } from '@/components/audio/GenerateAllSpeech';
-import { LANGUAGES, TaggedText, VoiceSelect, errorText } from '@/components/audio/shared';
+import { LANGUAGES, TaggedText, errorText } from '@/components/audio/shared';
 import { useSpeechBatch } from '@/components/audio/useSpeechBatch';
+import { useVoicePreview } from '@/components/audio/useVoicePreview';
+import { VoiceCombobox } from '@/components/audio/VoiceCombobox';
 import { VoiceSceneSelect } from '@/components/audio/VoiceSceneSelect';
 import type { SceneActivity } from '@/components/studio/workspace/StoryboardSceneSelect';
 import { loadStoryboardSceneOverview } from '@/lib/storyboardSceneOverview';
@@ -47,8 +49,8 @@ export function Voices({ projectId }: VoicesProps) {
   // Which clone form is open: null = closed; assignTo/name prefill it (e.g. from a cast row).
   const [cloneForm, setCloneForm] = useState<{ key: number; assignTo: string | null; name: string } | null>(null);
   const [designForm, setDesignForm] = useState<{ key: number; assignTo: string | null } | null>(null);
-  const previewRef = useRef<HTMLAudioElement | null>(null);
   const sceneAudioRef = useRef<HTMLAudioElement | null>(null);
+  const preview = useVoicePreview(setError);
 
   const loadOverview = useCallback(async () => {
     if (!projectId) return;
@@ -120,16 +122,31 @@ export function Voices({ projectId }: VoicesProps) {
     setError(null);
     if (await speechBatch.start()) setShowAllDialog(false);
   };
-  useEffect(() => () => { previewRef.current?.pause(); sceneAudioRef.current?.pause(); }, []);
+  useEffect(() => () => { sceneAudioRef.current?.pause(); }, []);
 
   const voicedLines = useMemo(() => (sceneAudio?.lines ?? []).filter((line) => line.audio_url), [sceneAudio]);
 
-  const playPreview = (url: string | null | undefined) => {
-    if (!url) return;
-    previewRef.current?.pause();
-    previewRef.current = new Audio(url);
-    void previewRef.current.play().catch(() => setError('The browser blocked audio playback.'));
+  // Who speaks with each voice (the narrator included), so a picker can say a voice is already taken.
+  const voiceUsers = useMemo(() => {
+    const users: Record<string, { id: string; name: string }[]> = {};
+    const add = (voiceId: string | null, id: string, name: string) => { if (voiceId) (users[voiceId] ??= []).push({ id, name }); };
+    if (overview) {
+      add(overview.narrator_voice_id, NARRATOR_GAP_ID, 'Narrator');
+      for (const member of overview.cast) add(member.voice_id, member.character_id, member.name);
+    }
+    return users;
+  }, [overview]);
+  const usedByOthers = (selfId: string) => {
+    const others: Record<string, string[]> = {};
+    for (const [voiceId, users] of Object.entries(voiceUsers)) {
+      const names = users.filter((user) => user.id !== selfId).map((user) => user.name);
+      if (names.length > 0) others[voiceId] = names;
+    }
+    return others;
   };
+  const sharedWith = (voiceId: string | null, usedBy: Record<string, string[]>) => (voiceId && usedBy[voiceId]?.length
+    ? <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-300"><Users className="h-3 w-3 shrink-0" aria-hidden />Same voice as {usedBy[voiceId].join(', ')}</p>
+    : null);
 
   const stopScene = () => { sceneAudioRef.current?.pause(); sceneAudioRef.current = null; setPlayingIndex(null); };
   const playSceneFrom = (index: number) => {
@@ -246,6 +263,7 @@ export function Voices({ projectId }: VoicesProps) {
     if (!speechBatch.active && scene.failed_lines > 0) failedLines[scene.scene_id] = scene.failed_lines;
   }
   if (generating !== null && selectedSceneId) sceneActivity[selectedSceneId] = 'generating';
+  const narratorUsedBy = usedByOthers(NARRATOR_GAP_ID);
   const showVoiceRow = (id: string) => document.getElementById(`voice-row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   return <div className="h-full overflow-auto px-6 py-7 lg:px-8"><div className="mx-auto max-w-7xl">
@@ -333,15 +351,16 @@ export function Voices({ projectId }: VoicesProps) {
             <span className="ml-1 text-zinc-600">({overview.narrator_line_count} unattributed line{overview.narrator_line_count === 1 ? '' : 's'})</span>
           </label>
           <div className="mt-1 flex gap-2">
-            <VoiceSelect voices={voices} voiceId={overview.narrator_voice_id} voiceName={overview.narrator_voice_name} disabled={!overview.configured || savingId === 'settings'}
+            <VoiceCombobox voices={voices} voiceId={overview.narrator_voice_id} voiceName={overview.narrator_voice_name} preview={preview}
+              label="Narrator voice" disabled={!overview.configured || savingId === 'settings'} saving={savingId === 'settings'}
+              fit={{ name: 'the narrator', narrator: true }} usedBy={narratorUsedBy} languageCode={overview.language_code}
               onChange={(voice) => void saveSettings({ narrator_voice_id: voice?.voice_id ?? null, narrator_voice_name: voice?.name ?? null })} />
-            <button type="button" title="Preview voice" disabled={!overview.narrator_voice_id} onClick={() => playPreview(voices.find((voice) => voice.voice_id === overview.narrator_voice_id)?.preview_url)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Volume2 className="h-3.5 w-3.5" /></button>
             <button type="button" title="Design a narrator voice" disabled={!overview.configured} onClick={() => openDesignForm('narrator')}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" /></button>
             <button type="button" title="Clone a narrator voice" disabled={!overview.configured} onClick={() => openCloneForm('narrator', 'Narrator')}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Copy className="h-3.5 w-3.5" /></button>
           </div>
+          {sharedWith(overview.narrator_voice_id, narratorUsedBy)}
           <label className="mt-3 block text-xs text-zinc-400">Language</label>
           <select value={overview.language_code ?? ''} disabled={savingId === 'settings'} onChange={(event) => void saveSettings({ language_code: event.target.value || null })}
             className="mt-1 h-8 w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 text-xs text-zinc-200">
@@ -376,6 +395,7 @@ export function Voices({ projectId }: VoicesProps) {
             {[...speakingCast, ...silentCast].map((member) => {
               const profile = Object.values(member.voice_profile).filter(Boolean).join(' · ');
               const highlighted = needsVoice(member.character_id);
+              const usedBy = usedByOthers(member.character_id);
               return <li key={member.character_id} id={`voice-row-${member.character_id}`}
                 className={`${member.line_count === 0 ? 'opacity-60' : ''} ${highlighted ? '-mx-2 rounded-md bg-amber-500/5 px-2 py-1.5 ring-1 ring-amber-500/50' : ''}`}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -392,15 +412,17 @@ export function Voices({ projectId }: VoicesProps) {
                   {member.voice_requires_verification && <span className="text-amber-300" title="The speaker must verify this clone on elevenlabs.io (My Voices) before it can speak">Needs verification</span>}
                 </p>}
                 <div className="mt-1 flex gap-2">
-                  <VoiceSelect voices={voices} voiceId={member.voice_id} voiceName={member.voice_name} disabled={!overview.configured || savingId === member.character_id}
+                  <VoiceCombobox voices={voices} voiceId={member.voice_id} voiceName={member.voice_name} preview={preview}
+                    label={`Voice for ${member.name}`} disabled={!overview.configured || savingId === member.character_id} saving={savingId === member.character_id}
+                    fit={{ name: member.name, profile: member.voice_profile, gender: member.gender, age: member.age }}
+                    usedBy={usedBy} languageCode={overview.language_code}
                     onChange={(voice) => void assignVoice(member.character_id, voice)} />
-                  <button type="button" title="Preview voice" disabled={!member.voice_id} onClick={() => playPreview(voices.find((voice) => voice.voice_id === member.voice_id)?.preview_url)}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Volume2 className="h-3.5 w-3.5" /></button>
                   <button type="button" title={`Design a voice for ${member.name} from the script`} disabled={!overview.configured} onClick={() => openDesignForm(member.character_id)}
                     className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Sparkles className="h-3.5 w-3.5" /></button>
                   <button type="button" title={`Clone a voice for ${member.name}`} disabled={!overview.configured} onClick={() => openCloneForm(member.character_id, member.name)}
                     className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-700 text-zinc-400 disabled:opacity-40"><Copy className="h-3.5 w-3.5" /></button>
                 </div>
+                {sharedWith(member.voice_id, usedBy)}
               </li>;
             })}
           </ul>

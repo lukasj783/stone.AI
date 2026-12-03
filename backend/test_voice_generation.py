@@ -536,7 +536,7 @@ class SpeechTests(unittest.TestCase):
         voices = client.get("/api/story/audio/voices", params={"provider": "gemini"}).json()
         self.assertEqual(len(voices), 30)
         self.assertIn({"voice_id": "Kore", "name": "Kore", "category": "gemini", "description": "Firm",
-                       "preview_url": None, "labels": {"style": "Firm"}}, voices)
+                       "preview_url": None, "labels": {"style": "Firm"}, "verified_languages": [], "created_at_unix": None}, voices)
         warm = client.get("/api/story/audio/voices", params={"provider": "gemini", "search": "warm"}).json()
         self.assertEqual([voice["name"] for voice in warm], ["Sulafat"])
 
@@ -706,6 +706,22 @@ class ClientTests(unittest.TestCase):
         with httpx.Client(transport=transport) as client:
             voices = elevenlabs_client.list_voices(api_key="key", client=client)
         self.assertEqual([(v.voice_id, v.name, v.labels) for v in voices], [("v1", "Rachel", {"accent": "american"})])
+
+    def test_voices_carry_their_verified_languages_and_creation_time(self) -> None:
+        transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={"voices": [
+            {"voice_id": "v1", "name": "Rachel", "created_at_unix": 1714000000, "verified_languages": [
+                {"language": "en", "model_id": "eleven_v4", "accent": "american"},
+                {"language": "SW", "model_id": "eleven_v4"},
+                {"language": "en", "model_id": "eleven_multilingual_v2"},
+                {"model_id": "no language"},
+                "not a dict",
+            ]},
+            {"voice_id": "v2", "name": "Old", "verified_languages": None, "created_at_unix": "soon"},
+        ]}))
+        with httpx.Client(transport=transport) as client:
+            voices = elevenlabs_client.list_voices(api_key="key", client=client)
+        self.assertEqual([(v.verified_languages, v.created_at_unix) for v in voices],
+                         [(("en", "sw"), 1714000000), ((), None)])
 
     def test_missing_key_is_explained(self) -> None:
         with self.assertRaisesRegex(elevenlabs_client.ElevenLabsError, "ELEVENLABS_API_KEY"):

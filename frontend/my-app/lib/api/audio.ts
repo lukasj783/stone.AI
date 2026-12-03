@@ -23,6 +23,10 @@ export interface VoiceOption {
   description: string | null;
   preview_url: string | null;
   labels: Record<string, string>;
+  /** Languages ElevenLabs has checked this voice speaks well ("en", "sw"); empty when unknown. */
+  verified_languages: string[];
+  /** When the voice was added (seconds since 1970); null for premade and Gemini voices. */
+  created_at_unix: number | null;
 }
 
 export interface AudioCastMember {
@@ -38,6 +42,10 @@ export interface AudioCastMember {
   voice_requires_verification: boolean;
   /** How the script says they sound (tone, accent, pace...). */
   voice_profile: Record<string, string>;
+  /** From the character profile ("male", "female"...); null when unknown. */
+  gender: string | null;
+  /** Age in years from the character profile; null when unknown. */
+  age: number | null;
   line_count: number;
 }
 

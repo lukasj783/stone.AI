@@ -10,6 +10,10 @@ class VoiceOptionSchema(BaseModel):
     description: str | None = None
     preview_url: str | None = None
     labels: dict[str, str] = Field(default_factory=dict)
+    # Languages ElevenLabs has verified the voice in ("en", "sw"); empty when unknown.
+    verified_languages: list[str] = Field(default_factory=list)
+    # When the voice was added (Unix seconds); null for premade and Gemini voices.
+    created_at_unix: int | None = None
 
 
 class CloneVoiceResponse(BaseModel):
@@ -92,6 +96,9 @@ class AudioCastMemberSchema(BaseModel):
     voice_requires_verification: bool = False
     # How the script says they sound (tone, accent...), to help pick a voice.
     voice_profile: dict[str, str] = Field(default_factory=dict)
+    # From the character profile, so the voice picker can suggest fitting voices.
+    gender: str | None = None
+    age: int | None = None
     line_count: int = 0
 
 

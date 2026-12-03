@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from 'react';
-import type { JSX, KeyboardEvent, ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import type { JSX, ReactNode } from 'react';
+import { RichCombobox } from '@/components/ui/RichCombobox';
 
 interface SceneComboboxProps<T extends { id: string }> {
   items: T[];
@@ -20,10 +19,7 @@ interface SceneComboboxProps<T extends { id: string }> {
   optionTitle?: (item: T) => string | undefined;
 }
 
-/**
- * The scene picker shared by the Storyboard and Voices pages: a button that opens a rich list,
- * with the listbox keyboard behaviour (arrows, Home/End, Enter/Space, Escape, Tab).
- */
+/** The scene picker shared by the Storyboard and Voices pages: a button that opens a rich list of scenes. */
 export function SceneCombobox<T extends { id: string }>({
   items,
   value,
@@ -35,164 +31,29 @@ export function SceneCombobox<T extends { id: string }>({
   renderOption,
   optionTitle,
 }: SceneComboboxProps<T>): JSX.Element {
-  const [openRequested, setOpen] = useState(false);
-  // The list is never shown while the picker is locked (for example during generation).
-  const open = openRequested && !disabled;
-  const [highlighted, setHighlighted] = useState(0);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const spacePickedRef = useRef(false);
-  const listId = useId();
-
-  const selectedIndex = Math.max(0, items.findIndex((item) => item.id === value));
-  const selected = items[selectedIndex] ?? null;
-
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    listRef.current
-      ?.querySelector<HTMLElement>(`[data-index="${highlighted}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [open, highlighted]);
-
-  const openList = () => {
-    if (disabled || items.length === 0) return;
-    setHighlighted(selectedIndex);
-    setOpen(true);
-  };
-
-  const choose = (index: number) => {
-    const item = items[index];
-    if (!item) return;
-    setOpen(false);
-    triggerRef.current?.focus();
-    if (item.id !== value) onChange(item.id);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (disabled) return;
-    if (!open) {
-      // Enter and Space open the list through the button's own click.
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        openList();
-      }
-      return;
-    }
-    const last = items.length - 1;
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        setHighlighted((index) => Math.min(last, index + 1));
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        setHighlighted((index) => Math.max(0, index - 1));
-        break;
-      case 'Home':
-        event.preventDefault();
-        setHighlighted(0);
-        break;
-      case 'End':
-        event.preventDefault();
-        setHighlighted(last);
-        break;
-      case 'Enter':
-      case ' ':
-        event.preventDefault();
-        spacePickedRef.current = event.key === ' ';
-        choose(highlighted);
-        break;
-      case 'Escape':
-        event.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-        break;
-      case 'Tab':
-        setOpen(false);
-        break;
-    }
-  };
-
   return (
-    <div
-      ref={rootRef}
-      className="relative min-w-0"
-      onKeyDown={handleKeyDown}
-      // Space picks the highlighted scene on key down; stop the button's key-up click from reopening the list.
-      onKeyUp={(event) => {
-        if (event.key === ' ' && spacePickedRef.current) {
-          spacePickedRef.current = false;
-          event.preventDefault();
-        }
-      }}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        role="combobox"
-        aria-label="Scene"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-activedescendant={open ? `${listId}-option-${highlighted}` : undefined}
-        disabled={disabled || items.length === 0}
-        title={disabled ? disabledTitle : undefined}
-        onClick={() => (open ? setOpen(false) : openList())}
-        className="flex min-w-0 max-w-full items-center gap-2.5 rounded-lg border border-zinc-700 bg-zinc-900/90 py-1.5 pl-2 pr-2.5 text-left transition-colors hover:border-zinc-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {selected ? renderSelected(selected) : <span className="text-base font-bold text-zinc-400">Select a scene</span>}
-        <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
-      </button>
-
-      {open && (
-        <div className="absolute left-0 top-full z-40 mt-2 w-[34rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl shadow-black/60">
-          <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-[11px] text-zinc-500">
-            <span>{summary[0]}</span>
-            <span>{summary[1]}</span>
-          </div>
-          <ul
-            ref={listRef}
-            id={listId}
-            role="listbox"
-            aria-label="Scenes"
-            className="max-h-[min(26rem,60vh)] overflow-y-auto p-1.5"
-            style={{ scrollbarColor: '#3f3f46 transparent', scrollbarWidth: 'thin' }}
-          >
-            {items.map((item, index) => {
-              const isSelected = item.id === value;
-              return (
-                <li
-                  key={item.id}
-                  id={`${listId}-option-${index}`}
-                  data-index={index}
-                  role="option"
-                  aria-selected={isSelected}
-                  title={optionTitle?.(item)}
-                  onMouseEnter={() => setHighlighted(index)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => choose(index)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 transition-colors ${
-                    index === highlighted ? 'bg-zinc-800/80' : ''
-                  } ${isSelected ? 'ring-1 ring-inset ring-violet-500/50' : ''}`}
-                >
-                  {renderOption(item, { selected: isSelected })}
-                </li>
-              );
-            })}
-          </ul>
+    <RichCombobox
+      groups={[{ id: 'scenes', items }]}
+      value={value}
+      onChange={onChange}
+      // An unknown value shows the first scene, as the pages pick one as soon as scenes load.
+      selectedItem={items.find((item) => item.id === value) ?? items[0] ?? null}
+      label="Scene"
+      listLabel="Scenes"
+      placeholder={<span className="text-base font-bold text-zinc-400">Select a scene</span>}
+      disabled={disabled}
+      disabledTitle={disabledTitle}
+      header={(
+        <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">
+          <span>{summary[0]}</span>
+          <span>{summary[1]}</span>
         </div>
       )}
-    </div>
+      renderSelected={renderSelected}
+      renderOption={renderOption}
+      optionTitle={optionTitle}
+      panelClassName="w-[34rem]"
+    />
   );
 }
 

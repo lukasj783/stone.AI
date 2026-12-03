@@ -78,6 +78,7 @@ async def get_voices(search: str | None = None, provider: Literal["elevenlabs", 
             VoiceOptionSchema(
                 voice_id=voice.voice_id, name=voice.name, category=voice.category,
                 description=voice.description, preview_url=voice.preview_url, labels=voice.labels or {},
+                verified_languages=list(voice.verified_languages), created_at_unix=voice.created_at_unix,
             )
             for voice in list_voices(api_key=api_key, search=search)
         ]
