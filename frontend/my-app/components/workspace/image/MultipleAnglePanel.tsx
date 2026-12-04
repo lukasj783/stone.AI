@@ -1,9 +1,7 @@
 "use client";
 import React, { useState, useRef, useEffect, Suspense } from 'react';
-import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
-  CreditCard,
   Upload,
   Sparkles,
   ChevronDown,
@@ -16,26 +14,11 @@ import {
   Camera
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import Link from 'next/link';
 import { generateMultipleAngle } from '@/lib/api/image-generation';
 
 const ThreeScene = dynamic(() => import('./ThreeScene'), { ssr: false });
 
-export default function MultipleAnglePage() {
-  const pathname = usePathname();
-  
-  const secondaryNav = [
-    { label: 'Image Home', href: '/image' },
-    { label: 'Create Image', href: '/image/create' },
-    { label: 'Edit Image', href: '/image/edit' },
-    { label: 'Chat to Edit', href: '/image/chat' },
-    { label: 'Face Swap', href: '/image/face-swap' },
-    { label: 'Character', href: '/image/character' },
-    { label: 'Multiple Angle', href: '/image/multiple-angle' },
-    { label: 'Image Upscale', href: '/image/upscale' },
-    { label: 'Train a Model', href: '/image/train' },
-  ];
-
+export default function MultipleAnglePanel() {
   const [prompt, setPrompt] = useState('');
   const [azimuth, setAzimuth] = useState(180);
   const [tilt, setTilt] = useState(15);
@@ -97,46 +80,6 @@ export default function MultipleAnglePage() {
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
-        {/* Left Column: Navigation & Core Settings */}
-        <aside className="lg:w-64 space-y-6 shrink-0 flex flex-col">
-          {/* Navigation */}
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest px-4">Image Controls</h3>
-            <div className="space-y-1">
-              {secondaryNav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className={`block w-full text-left px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    pathname === item.href 
-                      ? "bg-zinc-900 text-white border border-zinc-800" 
-                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Credits */}
-          <div className="p-5 rounded-2xl bg-linear-to-br from-zinc-900 to-black border border-zinc-800 space-y-4 hidden lg:block">
-            <div className="flex items-center gap-2 text-zinc-400">
-              <CreditCard size={14}/>
-              <span className="text-[10px] font-bold uppercase tracking-wider">Remaining Credits</span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-2xl font-black text-white">480</div>
-              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="w-[40%] h-full bg-purple-500" /> 
-              </div>
-            </div>
-            <button className="w-full py-2 rounded-lg bg-zinc-800 text-white text-xs font-bold hover:bg-zinc-700 transition-colors">
-              Upgrade Now
-            </button>
-          </div>
-        </aside>
-
         {/* Middle Column: Generator Controls */}
         <div className="lg:w-80 space-y-6 shrink-0 flex flex-col">
           <div className="bg-zinc-950 border border-zinc-800/60 rounded-2xl p-5 space-y-5">

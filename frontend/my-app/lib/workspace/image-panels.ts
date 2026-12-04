@@ -9,5 +9,6 @@ export const IMAGE_PANEL_LOADERS: Record<string, PanelLoader> = {
   '': () => import('@/components/workspace/image/HomePanel'),
   create: () => import('@/components/workspace/image/CreatePanel'),
   'face-swap': () => import('@/components/workspace/image/FaceSwapPanel'),
+  'multiple-angle': () => import('@/components/workspace/image/MultipleAnglePanel'),
   upscale: () => import('@/components/workspace/image/UpscalePanel'),
 };

@@ -14,7 +14,7 @@ export const IMAGE_TOOLS: readonly ToolEntry[] = [
   { slug: 'chat', label: 'Chat to Edit', layout: 'panel', hasPanel: false },
   { slug: 'face-swap', label: 'Face Swap', layout: 'panel', hasPanel: true },
   { slug: 'character', label: 'Character', layout: 'full', hasPanel: false },
-  { slug: 'multiple-angle', label: 'Multiple Angle', layout: 'panel', hasPanel: false },
+  { slug: 'multiple-angle', label: 'Multiple Angle', layout: 'panel', hasPanel: true },
   { slug: 'upscale', label: 'Image Upscale', layout: 'panel', hasPanel: true },
   { slug: 'train', label: 'Train a Model', layout: 'panel', hasPanel: false },
 ];
