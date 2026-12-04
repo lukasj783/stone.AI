@@ -18,6 +18,7 @@ test('known slugs resolve', () => {
   assert.equal(resolveTool(IMAGE_TOOLS, undefined)?.slug, '');
   assert.equal(resolveTool(IMAGE_TOOLS, [])?.slug, '');
   assert.equal(resolveTool(IMAGE_TOOLS, ['face-swap'])?.slug, 'face-swap');
+  assert.equal(resolveTool(IMAGE_TOOLS, ['upscale'])?.slug, 'upscale');
 });
 
 test('unknown slug, extra segment and tools without a panel resolve to null', () => {

@@ -1,10 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { usePathname } from 'next/navigation';
-import Link from 'next/link';
 import {
-  CreditCard,
   Upload,
   Sparkles,
   Image as ImageIcon,
@@ -19,20 +16,7 @@ type UpscaleFactor = '2x' | '4x';
 type OutputFormat = 'PNG' | 'JPG' | 'WEBP';
 type JobState = 'idle' | 'processing' | 'done';
 
-export default function ImageUpscalePage() {
-  const pathname = usePathname();
-
-  const secondaryNav = [
-    { label: 'Image Home', href: '/image' },
-    { label: 'Create Image', href: '/image/create' },
-    { label: 'Edit Image', href: '/image/edit' },
-    { label: 'Chat to Edit', href: '/image/chat' },
-    { label: 'Face Swap', href: '/image/face-swap' },
-    { label: 'Character', href: '/image/character' },
-    { label: 'Image Upscale', href: '/image/upscale' },
-    { label: 'Train a Model', href: '/image/train' },
-  ];
-
+export default function UpscalePanel() {
   const [hasImage, setHasImage] = useState(false);
   const [factor, setFactor] = useState<UpscaleFactor>('2x');
   const [format, setFormat] = useState<OutputFormat>('PNG');
@@ -71,44 +55,6 @@ export default function ImageUpscalePage() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row gap-5">
-        <aside className="lg:w-52 space-y-8 shrink-0">
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest px-4">Image Controls</h3>
-            <div className="space-y-1">
-              {secondaryNav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className={`block w-full text-left px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    pathname === item.href
-                      ? 'bg-zinc-900 text-white border border-zinc-800'
-                      : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40'
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-linear-to-br from-zinc-900 to-black border border-zinc-800 space-y-4">
-            <div className="flex items-center gap-2 text-zinc-400">
-              <CreditCard size={14} />
-              <span className="text-[10px] font-bold uppercase tracking-wider">Remaining Credits</span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-2xl font-black text-white">480</div>
-              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="w-[40%] h-full bg-yellow-500" />
-              </div>
-            </div>
-            <button type="button" className="w-full py-2 rounded-lg bg-yellow-500 text-black text-xs font-bold hover:bg-yellow-400 transition-colors">
-              Upgrade Now
-            </button>
-          </div>
-        </aside>
-
         <div className="flex-1 min-w-0 space-y-6">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <div className="xl:col-span-8 space-y-6">
@@ -340,6 +286,5 @@ export default function ImageUpscalePage() {
             </div>
           </div>
         </div>
-      </div>
   );
 }
