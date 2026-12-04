@@ -9,7 +9,7 @@ export const IMAGE_BASE = '/image';
  */
 export const IMAGE_TOOLS: readonly ToolEntry[] = [
   { slug: '', label: 'Image Home', layout: 'panel', hasPanel: true },
-  { slug: 'create', label: 'Create Image', layout: 'panel', hasPanel: false },
+  { slug: 'create', label: 'Create Image', layout: 'panel', hasPanel: true },
   { slug: 'edit', label: 'Edit Image', layout: 'full', hasPanel: false },
   { slug: 'chat', label: 'Chat to Edit', layout: 'panel', hasPanel: false },
   { slug: 'face-swap', label: 'Face Swap', layout: 'panel', hasPanel: true },
