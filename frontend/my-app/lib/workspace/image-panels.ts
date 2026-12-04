@@ -7,4 +7,5 @@ import type { PanelLoader } from './types';
  */
 export const IMAGE_PANEL_LOADERS: Record<string, PanelLoader> = {
   '': () => import('@/components/workspace/image/HomePanel'),
+  'face-swap': () => import('@/components/workspace/image/FaceSwapPanel'),
 };

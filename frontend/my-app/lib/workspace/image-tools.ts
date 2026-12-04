@@ -12,7 +12,7 @@ export const IMAGE_TOOLS: readonly ToolEntry[] = [
   { slug: 'create', label: 'Create Image', layout: 'panel', hasPanel: false },
   { slug: 'edit', label: 'Edit Image', layout: 'full', hasPanel: false },
   { slug: 'chat', label: 'Chat to Edit', layout: 'panel', hasPanel: false },
-  { slug: 'face-swap', label: 'Face Swap', layout: 'panel', hasPanel: false },
+  { slug: 'face-swap', label: 'Face Swap', layout: 'panel', hasPanel: true },
   { slug: 'character', label: 'Character', layout: 'full', hasPanel: false },
   { slug: 'multiple-angle', label: 'Multiple Angle', layout: 'panel', hasPanel: false },
   { slug: 'upscale', label: 'Image Upscale', layout: 'panel', hasPanel: false },

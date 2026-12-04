@@ -14,9 +14,10 @@ test('menu order matches the current Image menu', () => {
   ]);
 });
 
-test('no segments resolves to the home', () => {
+test('known slugs resolve', () => {
   assert.equal(resolveTool(IMAGE_TOOLS, undefined)?.slug, '');
   assert.equal(resolveTool(IMAGE_TOOLS, [])?.slug, '');
+  assert.equal(resolveTool(IMAGE_TOOLS, ['face-swap'])?.slug, 'face-swap');
 });
 
 test('unknown slug, extra segment and tools without a panel resolve to null', () => {
