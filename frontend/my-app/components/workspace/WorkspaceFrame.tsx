@@ -1,9 +1,10 @@
 "use client";
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import CreditsBox from './CreditsBox';
 import { toolHref } from '@/lib/workspace/resolve-tool';
+import { scheduleIdle } from '@/lib/workspace/schedule-idle';
 import type { ToolEntry } from '@/lib/workspace/types';
 
 type WorkspaceFrameProps = {
@@ -12,7 +13,7 @@ type WorkspaceFrameProps = {
   /** Section base path, e.g. "/image". */
   base: string;
   tools: readonly ToolEntry[];
-  /** Warms the section's tool panels once the frame is on screen. */
+  /** Warms the section's tool panels once the frame is on screen. Pass a stable function: it runs once per identity. */
   preload?: () => void;
   children: React.ReactNode;
 };
@@ -21,8 +22,11 @@ type WorkspaceFrameProps = {
  * The part of a workspace that stays mounted while the user switches tools:
  * the tool menu and the credits box. The current tool renders as `children`.
  */
-export default function WorkspaceFrame({ title, base, tools, children }: WorkspaceFrameProps) {
+export default function WorkspaceFrame({ title, base, tools, preload, children }: WorkspaceFrameProps) {
   const pathname = usePathname();
+
+  // Warm the other tools while the browser is idle, so switching to them doesn't wait.
+  useEffect(() => (preload ? scheduleIdle(preload, window) : undefined), [preload]);
 
   return (
     <div data-workspace-frame className="flex flex-col lg:flex-row gap-5">
