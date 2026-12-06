@@ -469,45 +469,47 @@ export default function CreatePanel() {
             </AnimatePresence>
           </div>
 
-          {/* Generate Button */}
-          <motion.button
-            whileTap={{ scale: 0.97 }}
-            onClick={handleGenerate}
-            disabled={isGenerating}
-            className={cn(
-              'w-full py-3.5 rounded-xl font-bold text-sm transition-all',
-              !prompt.trim()
-                ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed'
-                : 'bg-linear-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-500 hover:to-indigo-500 shadow-lg shadow-purple-500/20'
-            )}
-          >
-            {isGenerating ? (
-              <span className="flex items-center justify-center gap-2">
-                <motion.span
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                  className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                />
-                Generating...
-              </span>
-            ) : (
-              'Create'
-            )}
-          </motion.button>
+          {/* Generate button and cost: pinned to the bottom of the screen while the settings above scroll */}
+          <div className="sticky bottom-0 z-10 space-y-3 bg-black pt-3 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-black before:to-transparent">
+            <motion.button
+              whileTap={{ scale: 0.97 }}
+              onClick={handleGenerate}
+              disabled={isGenerating}
+              className={cn(
+                'w-full py-3.5 rounded-xl font-bold text-sm transition-all',
+                !prompt.trim()
+                  ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed'
+                  : 'bg-linear-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-500 hover:to-indigo-500 shadow-lg shadow-purple-500/20'
+              )}
+            >
+              {isGenerating ? (
+                <span className="flex items-center justify-center gap-2">
+                  <motion.span
+                    animate={{ rotate: 360 }}
+                    transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+                    className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full"
+                  />
+                  Generating...
+                </span>
+              ) : (
+                'Create'
+              )}
+            </motion.button>
 
-          {/* Credits info */}
-          <div className="text-center space-y-1">
-            {generationError && (
-              <p className="text-xs text-red-400 font-semibold">{generationError}</p>
-            )}
-            <p className="text-xs text-emerald-400 font-semibold flex items-center justify-center gap-1.5">
-              <Zap size={11} />
-              40 credits will be charged
-            </p>
-            <p className="text-[11px] text-zinc-600">
-              <span className="text-zinc-400 underline cursor-pointer hover:text-white transition-colors">Upgrade</span>
-              {' '}to enjoy speed boost
-            </p>
+            {/* Credits info */}
+            <div className="text-center space-y-1">
+              {generationError && (
+                <p className="text-xs text-red-400 font-semibold">{generationError}</p>
+              )}
+              <p className="text-xs text-emerald-400 font-semibold flex items-center justify-center gap-1.5">
+                <Zap size={11} />
+                40 credits will be charged
+              </p>
+              <p className="text-[11px] text-zinc-600">
+                <span className="text-zinc-400 underline cursor-pointer hover:text-white transition-colors">Upgrade</span>
+                {' '}to enjoy speed boost
+              </p>
+            </div>
           </div>
         </div>
 
