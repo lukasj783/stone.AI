@@ -1,8 +1,6 @@
 "use client";
 import React, { useState } from 'react';
-import { usePathname } from 'next/navigation';
 import {
-  CreditCard,
   Video,
   Type,
   Image as LucideImage,
@@ -21,7 +19,6 @@ import {
   PlayCircle,
   Check,
 } from 'lucide-react';
-import Link from 'next/link';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { asDisplayError, readApiError } from '@/lib/api/errors';
 
@@ -121,16 +118,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
 ];
 
 export default function TextToVideoPage() {
-  const pathname = usePathname();
-  
-  const secondaryNav = [
-    { label: "Video Home", href: "/video" },
-    { label: "Text to Video", href: "/video/text-to-video" },
-    { label: "Image to Video", href: "/video/image-to-video" },
-    { label: "Elements to Video", href: "/video/elements-to-video" },
-    { label: "Motion-Transfer & Lypsinc", href: "/video/video-to-video" },
-  ];
-
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [isAspectRatioOpen, setIsAspectRatioOpen] = useState(false);
   const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
@@ -256,44 +243,6 @@ export default function TextToVideoPage() {
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
-        {/* --- Column 1: Secondary Sidebar --- */}
-        <aside className="lg:w-52 space-y-8 shrink-0">
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest px-4">Video Controls</h3>
-            <div className="space-y-1">
-              {secondaryNav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className={`block w-full text-left px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    pathname === item.href 
-                      ? "bg-zinc-900 text-white border border-zinc-800" 
-                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-linear-to-br from-zinc-900 to-black border border-zinc-800 space-y-4">
-            <div className="flex items-center gap-2 text-zinc-400">
-              <CreditCard size={14}/>
-              <span className="text-[10px] font-bold uppercase tracking-wider">Remaining Credits</span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-2xl font-black text-white">0 / 40</div>
-              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="w-[40%] h-full bg-yellow-500" />
-              </div>
-            </div>
-            <button className="w-full py-3 rounded-xl bg-yellow-400 text-black text-xs font-bold hover:bg-yellow-300 transition-colors shadow-lg shadow-yellow-500/10">
-              Upgrade
-            </button>
-          </div>
-        </aside>
-
         {/* --- Column 2: Creation Panel --- */}
         <div className="w-full lg:w-100 shrink-0 flex flex-col gap-4">
           {/* Model Selector - Collapsible */}

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IMAGE_BASE, IMAGE_TOOLS, IMAGE_TOOL_GROUPS } from './image-tools.ts';
+import { VIDEO_BASE, VIDEO_TOOLS, VIDEO_TOOL_GROUPS } from './video-tools.ts';
 import { activeTabIndex, buildTabs } from './tabs.ts';
 import type { ToolEntry } from './types.ts';
 
@@ -18,6 +19,18 @@ test('Image tabs: Home, Create, Edit (dropdown), Character, Train', () => {
   ]);
   assert.deepEqual(tabs[0].items, [{ label: 'Image Home', href: '/image' }]);
   assert.deepEqual(tabs[1].items, [{ label: 'Create Image', href: '/image/create' }]);
+});
+
+test('Video tabs: one per tool, linking to the existing pages', () => {
+  const tabs = buildTabs(VIDEO_BASE, VIDEO_TOOLS, VIDEO_TOOL_GROUPS);
+  assert.deepEqual(tabs.map((t) => t.label), [
+    'Home', 'Text to Video', 'Image to Video', 'Elements to Video', 'Motion-Transfer & Lipsync',
+  ]);
+  assert.ok(tabs.every((t) => t.items.length === 1));
+  assert.deepEqual(tabs.map((t) => t.items[0].href), [
+    '/video', '/video/text-to-video', '/video/image-to-video', '/video/elements-to-video', '/video/video-to-video',
+  ]);
+  assert.equal(activeTabIndex(tabs, '/video/image-to-video'), 2);
 });
 
 test('buildTabs maps slugs to labels and hrefs', () => {
