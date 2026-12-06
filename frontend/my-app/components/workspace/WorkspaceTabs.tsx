@@ -3,7 +3,6 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
-import CreditsBox from './CreditsBox';
 import { activeTabIndex, type Tab } from '@/lib/workspace/tabs';
 
 const TAB_BASE =
@@ -12,16 +11,16 @@ const TAB_ACTIVE = 'bg-zinc-900 text-white border-zinc-800';
 const TAB_IDLE = 'text-zinc-500 border-transparent hover:text-zinc-300 hover:bg-zinc-900/40';
 
 /**
- * A workspace's tab bar: one tab per group, a dropdown for a group of several
- * tools, and the credits box at the right end. Each tool is still its own
- * page, so tabs are links (aria-current marks the open one), not a tablist.
+ * A workspace's tab bar: one tab per group, and a dropdown for a group of
+ * several tools. Credits live in the top nav, not here. Each tool is still its
+ * own page, so tabs are links (aria-current marks the open one), not a tablist.
  */
 export default function WorkspaceTabs({ label, tabs }: { label: string; tabs: readonly Tab[] }) {
   const pathname = usePathname();
   const active = activeTabIndex(tabs, pathname);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 pb-3">
+    <div className="border-b border-zinc-900 pb-3">
       <nav aria-label={label}>
         <ul className="flex flex-wrap items-center gap-1">
           {tabs.map((tab, i) => (
@@ -41,7 +40,6 @@ export default function WorkspaceTabs({ label, tabs }: { label: string; tabs: re
           ))}
         </ul>
       </nav>
-      <CreditsBox />
     </div>
   );
 }

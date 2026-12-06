@@ -15,7 +15,7 @@ type WorkspaceFrameProps = {
 
 /**
  * The part of a workspace that stays mounted while the user switches tools:
- * the tab bar with the credits box. The current tool renders as `children`,
+ * the tab bar. The current tool renders as `children`,
  * full width below it.
  */
 export default function WorkspaceFrame({ label, tabs, preload, children }: WorkspaceFrameProps) {
