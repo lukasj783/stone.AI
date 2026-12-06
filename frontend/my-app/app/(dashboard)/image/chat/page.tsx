@@ -1,11 +1,10 @@
 "use client";
 import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
-import { usePathname } from 'next/navigation';
 import { HighlightTextarea } from "@/components/ui/HighlightTextarea";
 import ImagePreviewModal from "@/components/ui/ImagePreviewModal";
+import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
-  CreditCard,
   ChevronDown,
   ChevronLeft,
   Upload,
@@ -153,19 +152,8 @@ const sizePresetToAspectRatio: Record<string, string> = {
 };
 
 export default function ChatToEditPage() {
-  const pathname = usePathname();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const secondaryNav = [
-    { label: 'Image Home', href: '/image' },
-    { label: 'Create Image', href: '/image/create' },
-    { label: 'Edit Image', href: '/image/edit' },
-    { label: 'Chat to Edit', href: '/image/chat' },
-    { label: 'Face Swap', href: '/image/face-swap' },
-    { label: 'Character', href: '/image/character' },
-    { label: 'Image Upscale', href: '/image/upscale' },
-    { label: 'Train a Model', href: '/image/train' },
-  ];
 
   // State management
   const [message, setMessage] = useState('');
@@ -336,46 +324,8 @@ export default function ChatToEditPage() {
   });
 
   return (
-    <div className="flex flex-col lg:flex-row gap-5">
-        {/* Secondary Sidebar (Left) */}
-        <aside className="lg:w-52 space-y-8 shrink-0">
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest px-4">Image Controls</h3>
-            <div className="space-y-1">
-              {secondaryNav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className={`block w-full text-left px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    pathname === item.href
-                      ? "bg-zinc-900 text-white border border-zinc-800"
-                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Remaining Credits Box */}
-          <div className="p-5 rounded-2xl bg-linear-to-br from-zinc-900 to-black border border-zinc-800 space-y-4">
-            <div className="flex items-center gap-2 text-zinc-400">
-              <CreditCard size={14} />
-              <span className="text-[10px] font-bold uppercase tracking-wider">Remaining Credits</span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-2xl font-black text-white">0 / 40 <span className="text-xs font-normal text-zinc-400">trial credits left</span></div>
-              <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="w-full h-full bg-yellow-500 rounded-full" />
-              </div>
-            </div>
-            <button className="w-full py-2.5 rounded-lg bg-yellow-500 text-black text-xs font-bold hover:bg-yellow-400 transition-colors">
-              Upgrade
-            </button>
-          </div>
-
-        </aside>
+    <div className="flex flex-col gap-5">
+        <ImageTabs />
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col gap-4">

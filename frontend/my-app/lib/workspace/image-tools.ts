@@ -1,4 +1,4 @@
-import type { ToolEntry } from './types';
+import type { ToolEntry, ToolGroup } from './types';
 
 export const IMAGE_BASE = '/image';
 
@@ -17,4 +17,13 @@ export const IMAGE_TOOLS: readonly ToolEntry[] = [
   { slug: 'multiple-angle', label: 'Multiple Angle', layout: 'panel', hasPanel: true },
   { slug: 'upscale', label: 'Image Upscale', layout: 'panel', hasPanel: true },
   { slug: 'train', label: 'Train a Model', layout: 'panel', hasPanel: false },
+];
+
+/** The Image tab bar. Every tool must sit in exactly one tab (buildTabs checks). */
+export const IMAGE_TOOL_GROUPS: readonly ToolGroup[] = [
+  { label: 'Home', slugs: [''] },
+  { label: 'Create', slugs: ['create'] },
+  { label: 'Edit', slugs: ['edit', 'chat', 'face-swap', 'multiple-angle', 'upscale'] },
+  { label: 'Character', slugs: ['character'] },
+  { label: 'Train', slugs: ['train'] },
 ];

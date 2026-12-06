@@ -13,4 +13,11 @@ export interface ToolEntry {
   hasPanel: boolean;
 }
 
+/** One tab in a workspace's tab bar: a single tool, or a dropdown when it holds several. */
+export interface ToolGroup {
+  label: string;
+  /** Slugs of the tools under this tab, in dropdown order. */
+  slugs: readonly string[];
+}
+
 export type PanelLoader = () => Promise<{ default: ComponentType }>;

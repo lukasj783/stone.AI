@@ -1,7 +1,7 @@
 "use client";
 import React from 'react';
 import WorkspaceFrame from '../WorkspaceFrame';
-import { IMAGE_BASE, IMAGE_TOOLS } from '@/lib/workspace/image-tools';
+import { IMAGE_TABS, IMAGE_TABS_LABEL } from './ImageTabs';
 import { IMAGE_PANEL_LOADERS } from '@/lib/workspace/image-panels';
 
 /** Loads every Image panel's code in the background; defined here so its identity is stable. */
@@ -11,7 +11,7 @@ function preloadImagePanels() {
 
 export default function ImageFrame({ children }: { children: React.ReactNode }) {
   return (
-    <WorkspaceFrame title="Image Controls" base={IMAGE_BASE} tools={IMAGE_TOOLS} preload={preloadImagePanels}>
+    <WorkspaceFrame label={IMAGE_TABS_LABEL} tabs={IMAGE_TABS} preload={preloadImagePanels}>
       {children}
     </WorkspaceFrame>
   );

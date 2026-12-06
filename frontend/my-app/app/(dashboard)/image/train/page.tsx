@@ -1,8 +1,7 @@
 "use client";
 import React, { useState } from 'react';
-import { usePathname } from 'next/navigation';
+import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
-  CreditCard,
   Upload,
   BrainCircuit,
   Image as ImageIcon,
@@ -22,7 +21,6 @@ import {
   Clock
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-import Link from 'next/link';
 
 // Mock cn if it doesn't exist or just use template literals
 const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(' ');
@@ -73,63 +71,15 @@ const myModels = [
 ];
 
 export default function TrainModelPage() {
-  const pathname = usePathname();
   
-  const secondaryNav = [
-    { label: 'Image Home', href: '/image' },
-    { label: 'Create Image', href: '/image/create' },
-    { label: 'Edit Image', href: '/image/edit' },
-    { label: 'Chat to Edit', href: '/image/chat' },
-    { label: 'Face Swap', href: '/image/face-swap' },
-    { label: 'Character', href: '/image/character' },
-    { label: 'Image Upscale', href: '/image/upscale' },
-    { label: 'Train a Model', href: '/image/train' },
-  ];
   
   const [selectedType, setSelectedType] = useState('style');
   const [activeTab, setActiveTab] = useState<'myModels' | 'community'>('myModels');
   const [uploadedImages, setUploadedImages] = useState(0);
 
   return (
-    <div className="flex flex-col lg:flex-row gap-5">
-        {/* Secondary Sidebar (Left) */}
-        <aside className="lg:w-52 space-y-8 shrink-0">
-          <div className="space-y-4">
-            <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest px-4">Image Controls</h3>
-            <div className="space-y-1">
-              {secondaryNav.map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className={`block w-full text-left px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    pathname === item.href 
-                      ? "bg-zinc-900 text-white border border-zinc-800" 
-                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/40"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Remaining Credits Box */}
-          <div className="p-5 rounded-2xl bg-linear-to-br from-zinc-900 to-black border border-zinc-800 space-y-4">
-            <div className="flex items-center gap-2 text-zinc-400">
-              <CreditCard size={14}/>
-              <span className="text-[10px] font-bold uppercase tracking-wider">Remaining Credits</span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-2xl font-black text-white">480</div>
-              <div className="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="w-[40%] h-full bg-yellow-500" /> 
-              </div>
-            </div>
-            <button className="w-full py-2 rounded-lg bg-yellow-500 text-black text-xs font-bold hover:bg-yellow-400 transition-colors">
-              Upgrade Now
-            </button>
-          </div>
-        </aside>
+    <div className="flex flex-col gap-5">
+        <ImageTabs />
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0">
