@@ -13,15 +13,26 @@ import {
   Layers,
   Zap,
   Image as ImageIcon,
-  Info,
   CheckCircle2,
-  ChevronRight,
+  Loader,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { generateImage } from '@/lib/api/image-generation';
 import { ImageModel as ApiImageModel } from '@/lib/types/image-generation';
 import ImagePreviewModal, { ImagePreview } from '@/components/ui/ImagePreviewModal';
+import {
+  ControlsCard,
+  FIELD_BOX,
+  Field,
+  FieldGroup,
+  ModelRow,
+  RunButton,
+  Segmented,
+  SelectField,
+  Stepper,
+  ToggleRow,
+} from '@/components/workspace/ControlsForm';
 
 type GenerationModel = {
   id: number;
@@ -153,9 +164,6 @@ export default function CreatePanel() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
-  const [guidanceOpen, setGuidanceOpen] = useState(true);
-  const [outputOpen, setOutputOpen] = useState(true);
-  const [advancedOpen, setAdvancedOpen] = useState(true);
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
   const [selectedModelTab, setSelectedModelTab] = useState('Public Models');
@@ -229,289 +237,103 @@ export default function CreatePanel() {
     <>
       <div className="flex flex-col lg:flex-row gap-5">
         {/* ── Middle Panel: Controls ── */}
-        <div className="lg:w-80 xl:w-96 shrink-0 space-y-4">
-          {/* Custom Settings */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
-              <SlidersHorizontal size={14} />
-              <span>Custom Settings</span>
-              <Info size={12} className="text-zinc-600" />
-            </div>
-            <div className="relative">
-              <select
-                value={customSettings}
-                onChange={(e) => setCustomSettings(e.target.value)}
-                title="Custom Settings"
-                aria-label="Custom Settings"
-                className="w-full appearance-none bg-zinc-900 border border-zinc-800 text-zinc-300 text-sm rounded-xl px-4 py-3 pr-10 focus:outline-none focus:border-zinc-700 cursor-pointer"
-              >
-                <option value="None">None</option>
-                <option value="Cinematic">Cinematic</option>
-                <option value="Portrait">Portrait</option>
-                <option value="Landscape">Landscape</option>
-              </select>
-              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
-            </div>
-          </div>
+        {/* One container holds every input: model, prompt, settings, and the Create footer. */}
+        <ControlsCard
+          className="lg:w-80 xl:w-96 shrink-0"
+          footer={
+            <>
+              {generationError && (
+                <p role="alert" className="text-xs font-semibold text-red-400">{generationError}</p>
+              )}
+              <RunButton onClick={handleGenerate} disabled={isGenerating} ready={!!prompt.trim()}>
+                {isGenerating ? (
+                  <>
+                    <Loader size={16} className="animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  'Create'
+                )}
+              </RunButton>
+              <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+                <Zap size={11} className="text-emerald-400" aria-hidden />
+                <span className="font-semibold text-emerald-400">40 credits</span>
+                <span aria-hidden>·</span>
+                <span>
+                  <span className="cursor-pointer text-zinc-400 underline transition-colors hover:text-white">Upgrade</span> for speed boost
+                </span>
+              </p>
+            </>
+          }
+        >
+          <Field label="Model">
+            <ModelRow
+              name={selectedModel.name}
+              creator={selectedModel.creator}
+              provider={selectedModel.provider}
+              thumbnail={selectedModel.thumbnail}
+              onClick={() => setModelSelectorOpen(true)}
+            />
+          </Field>
 
-          {/* Model or Character */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
-              <span>Model or Character</span>
-              <ChevronDown size={14} className="text-zinc-600" />
-            </div>
-            <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-linear-to-r from-purple-900/40 via-indigo-900/30 to-zinc-900 p-3 flex items-center justify-between gap-3">
-              {/* Model thumbnail preview */}
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={cn("w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-linear-to-br flex items-center justify-center", selectedModel.thumbnail)}>
-                  <ImageIcon size={20} className="text-white/50" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-bold text-white truncate">{selectedModel.name}</p>
-                    <span className={cn("text-[8px] font-bold px-1.5 py-0.5 flex items-center justify-center rounded-sm uppercase tracking-wider", selectedModel.provider === 'wavespeed' ? "bg-cyan-900/50 text-cyan-400" : "bg-purple-900/50 text-purple-400")}>{selectedModel.provider}</span>
-                  </div>
-                  <p className="text-[10px] text-zinc-500">{selectedModel.creator}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setModelSelectorOpen(true)}
-                className="shrink-0 flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-3 py-1.5 rounded-lg border border-white/10 transition-colors"
-              >
-                Switch
-                <ChevronRight size={12} />
-              </button>
-            </div>
-          </div>
-
-          {/* Prompt */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
-              <span>Prompt</span>
-              <Info size={12} className="text-zinc-600" />
-              <ChevronDown size={14} className="text-zinc-600" />
-            </div>
-            <div className="relative bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden focus-within:border-zinc-600 transition-colors">
+          <Field label="Prompt" htmlFor="create-prompt">
+            <div className={cn(FIELD_BOX, 'focus-within:border-zinc-600')}>
               <textarea
+                id="create-prompt"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="e.g. A cat is sitting on a table. We support all languages."
-                rows={5}
-                className="w-full bg-transparent text-zinc-200 placeholder:text-zinc-600 text-sm px-4 pt-3 pb-10 resize-none focus:outline-none"
+                rows={4}
+                className="block w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
               />
-              <button className="absolute bottom-2.5 left-3 flex items-center gap-1.5 text-zinc-500 hover:text-zinc-300 text-[11px] font-semibold border border-zinc-800 hover:border-zinc-600 bg-zinc-900 px-2.5 py-1.5 rounded-lg transition-all">
-                <ImageIcon size={12} />
-                Image to Prompt
-              </button>
-              <button
-                title="Expand prompt"
-                aria-label="Expand prompt"
-                onClick={() => setPromptExpanded(true)}
-                className="absolute bottom-2.5 right-3 text-zinc-600 hover:text-zinc-300 transition-colors"
-              >
-                <Maximize2 size={14} />
-              </button>
-            </div>
-          </div>
-
-          {/* Configuration & Settings */}
-          <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/40 p-3">
-            <button
-              onClick={() => setGuidanceOpen((prev) => !prev)}
-              className="w-full flex items-center justify-between text-sm font-semibold text-zinc-200 px-2 py-2 rounded-lg hover:bg-zinc-900/60 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <SlidersHorizontal size={14} />
-                Image Guidance
-              </span>
-              <ChevronDown
-                size={14}
-                className={cn('text-zinc-500 transition-transform', guidanceOpen && 'rotate-180')}
-              />
-            </button>
-
-            <AnimatePresence initial={false}>
-              {guidanceOpen && (
-                <motion.div
-                  key="guidance-body"
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="overflow-hidden"
+              <div className="flex items-center justify-between px-2 pb-2">
+                <button type="button" className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-semibold text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300">
+                  <ImageIcon size={12} aria-hidden />
+                  Image to Prompt
+                </button>
+                <button
+                  type="button"
+                  title="Expand prompt"
+                  aria-label="Expand prompt"
+                  onClick={() => setPromptExpanded(true)}
+                  className="rounded-md p-1 text-zinc-600 transition-colors hover:bg-zinc-800 hover:text-zinc-300"
                 >
-                  <div className="border-t border-zinc-900 pt-3 space-y-3">
-                    <button
-                      onClick={() => setOutputOpen((prev) => !prev)}
-                      className="w-full flex items-center justify-between px-2"
-                    >
-                      <div className="text-sm font-semibold text-zinc-200">Output Settings</div>
-                      <ChevronDown
-                        size={14}
-                        className={cn('text-zinc-500 transition-transform', outputOpen && 'rotate-180')}
-                      />
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {outputOpen && (
-                        <motion.div
-                          key="output-body"
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.2 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="space-y-2 px-2">
-                            <div className="flex items-center justify-between text-xs text-zinc-500">
-                              <span>Size</span>
-                              <span className="text-emerald-400">Upgrade</span>
-                            </div>
-                            <div className="relative">
-                              <select
-                                value={sizePreset}
-                                onChange={(e) => setSizePreset(e.target.value)}
-                                title="Output size"
-                                aria-label="Output size"
-                                className="w-full appearance-none bg-zinc-900 border border-zinc-800 text-zinc-300 text-sm rounded-lg px-3 py-2 pr-9 focus:outline-none focus:border-zinc-700"
-                              >
-                                <option value="Classic (4:3)">Classic (4:3)</option>
-                                <option value="Square (1:1)">Square (1:1)</option>
-                                <option value="Portrait (3:4)">Portrait (3:4)</option>
-                                <option value="Landscape (16:9)">Landscape (16:9)</option>
-                                <option value="Panoramic (21:9)">Panoramic (21:9)</option>
-                                <option value="Cinematic (2.39:1)">Cinematic (2.39:1)</option>
-                              </select>
-                              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
-                            </div>
-
-                            <div className="space-y-2">
-                              <div className="text-xs text-zinc-500">Resolution</div>
-                              <div className="flex items-center gap-2">
-                                {['1K', '2K', '4K'].map((value) => (
-                                  <button
-                                    key={value}
-                                    onClick={() => setResolution(value)}
-                                    className={cn(
-                                      'flex-1 rounded-lg border text-xs font-bold py-1.5 transition-colors',
-                                      resolution === value
-                                        ? 'bg-blue-600/30 border-blue-500 text-white'
-                                        : 'bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300'
-                                    )}
-                                  >
-                                    {value}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  <div className="border-t border-zinc-900 pt-3 space-y-3">
-                    <button
-                      onClick={() => setAdvancedOpen((prev) => !prev)}
-                      className="w-full flex items-center justify-between px-2"
-                    >
-                      <div className="text-sm font-semibold text-zinc-200">Advanced Settings</div>
-                      <ChevronDown
-                        size={14}
-                        className={cn('text-zinc-500 transition-transform', advancedOpen && 'rotate-180')}
-                      />
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {advancedOpen && (
-                        <motion.div
-                          key="advanced-body"
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.2 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="space-y-3 px-2">
-                            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2">
-                              <span className="text-xs font-semibold text-zinc-300">Number of Images</span>
-                              <input
-                                type="number"
-                                min={1}
-                                max={8}
-                                value={numImages}
-                                onChange={(e) => {
-                                  const nextValue = Number(e.target.value);
-                                  const normalized = Number.isNaN(nextValue)
-                                    ? 1
-                                    : Math.min(8, Math.max(1, nextValue));
-                                  setNumImages(normalized);
-                                }}
-                                title="Number of images"
-                                aria-label="Number of images"
-                                className="w-14 bg-zinc-800 border border-zinc-700 text-white text-xs text-center rounded-md py-1 focus:outline-none focus:border-zinc-500"
-                              />
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-5 bg-zinc-700 rounded-full relative cursor-not-allowed opacity-50">
-                                <div className="w-4 h-4 bg-zinc-400 rounded-full absolute top-0.5 left-0.5 transition-transform" />
-                              </div>
-                              <span className="text-xs text-zinc-600">Batch mode</span>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Generate button and cost: pinned to the bottom of the screen while the settings above scroll */}
-          <div className="sticky bottom-0 z-10 space-y-3 bg-black pt-3 pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-linear-to-t before:from-black before:to-transparent">
-            <motion.button
-              whileTap={{ scale: 0.97 }}
-              onClick={handleGenerate}
-              disabled={isGenerating}
-              className={cn(
-                'w-full py-3.5 rounded-xl font-bold text-sm transition-all',
-                !prompt.trim()
-                  ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed'
-                  : 'bg-linear-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-500 hover:to-indigo-500 shadow-lg shadow-purple-500/20'
-              )}
-            >
-              {isGenerating ? (
-                <span className="flex items-center justify-center gap-2">
-                  <motion.span
-                    animate={{ rotate: 360 }}
-                    transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                    className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full"
-                  />
-                  Generating...
-                </span>
-              ) : (
-                'Create'
-              )}
-            </motion.button>
-
-            {/* Credits info */}
-            <div className="text-center space-y-1">
-              {generationError && (
-                <p className="text-xs text-red-400 font-semibold">{generationError}</p>
-              )}
-              <p className="text-xs text-emerald-400 font-semibold flex items-center justify-center gap-1.5">
-                <Zap size={11} />
-                40 credits will be charged
-              </p>
-              <p className="text-[11px] text-zinc-600">
-                <span className="text-zinc-400 underline cursor-pointer hover:text-white transition-colors">Upgrade</span>
-                {' '}to enjoy speed boost
-              </p>
+                  <Maximize2 size={14} />
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
+          </Field>
+
+          <FieldGroup>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Style" htmlFor="create-style">
+                <SelectField
+                  id="create-style"
+                  value={customSettings}
+                  onChange={setCustomSettings}
+                  options={['None', 'Cinematic', 'Portrait', 'Landscape']}
+                />
+              </Field>
+              <Field label="Size" htmlFor="create-size">
+                <SelectField
+                  id="create-size"
+                  value={sizePreset}
+                  onChange={setSizePreset}
+                  options={Object.keys(sizePresetToAspectRatio)}
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Resolution" id="create-resolution">
+                <Segmented labelledBy="create-resolution" options={['1K', '2K', '4K']} value={resolution} onChange={setResolution} />
+              </Field>
+              <Field label="Images" id="create-count">
+                <Stepper labelledBy="create-count" value={numImages} min={1} max={8} onChange={setNumImages} />
+              </Field>
+            </div>
+            <ToggleRow label="Batch mode" checked={false} disabled />
+          </FieldGroup>
+        </ControlsCard>
 
         {/* ── Right Panel: Gallery ── */}
         <div className="flex-1 min-w-0 space-y-4">

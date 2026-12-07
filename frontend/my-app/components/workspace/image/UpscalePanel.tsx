@@ -12,6 +12,16 @@ import {
   Clock,
 } from 'lucide-react';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
+import {
+  ControlsCard,
+  Field,
+  FieldGroup,
+  RunButton,
+  Segmented,
+  SelectField,
+  SliderField,
+  ToggleRow,
+} from '@/components/workspace/ControlsForm';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
 type UpscaleFactor = '2x' | '4x';
@@ -69,10 +79,94 @@ export default function UpscalePanel() {
     setProgress(0);
   };
 
+  const secondaryButton =
+    'flex h-8 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 text-xs font-bold text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
+
   return (
-        <div className="flex-1 min-w-0 space-y-6">
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-            <div className="xl:col-span-8 space-y-6">
+        <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-5">
+          {/* Left: every setting in one container, Upscale pinned in its footer */}
+          <ControlsCard
+            className="lg:w-80 xl:w-96 shrink-0"
+            footer={
+              <>
+                <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                  <span>Output <span className="font-bold text-zinc-300">{factor === '2x' ? '2048×2048' : '4096×4096'}</span></span>
+                  <span>~<span className="font-bold text-zinc-300">{factor === '2x' ? '5.8' : '12.6'} MB</span> {format}</span>
+                </div>
+                <RunButton
+                  onClick={startUpscale}
+                  disabled={!hasImage || isProcessing}
+                  ready={hasImage && !isProcessing}
+                  className="bg-blue-600 text-white hover:bg-blue-500"
+                >
+                  {isProcessing ? 'Upscaling...' : 'Upscale Image'}
+                </RunButton>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button type="button" disabled={!hasResult} className={secondaryButton}>
+                    <Download size={13} />
+                    Download
+                  </button>
+                  <button type="button" disabled={!hasResult} className={secondaryButton}>
+                    <Save size={13} />
+                    Save
+                  </button>
+                  <button type="button" onClick={startNew} className={secondaryButton}>
+                    <RotateCcw size={13} />
+                    New
+                  </button>
+                </div>
+              </>
+            }
+          >
+            <div className="flex items-center gap-2">
+              <Wand2 size={16} className="text-blue-400" />
+              <h2 className="text-sm font-bold text-white">Upscale Settings</h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Factor" id="upscale-factor">
+                <Segmented
+                  labelledBy="upscale-factor"
+                  options={['2x', '4x'] as const}
+                  value={factor}
+                  onChange={setFactor}
+                  disabled={isProcessing}
+                />
+              </Field>
+              <Field label="Format" htmlFor="output-format">
+                <SelectField
+                  id="output-format"
+                  value={format}
+                  onChange={(value) => setFormat(value as OutputFormat)}
+                  options={['PNG', 'JPG', 'WEBP']}
+                  disabled={isProcessing}
+                />
+              </Field>
+            </div>
+
+            <SliderField
+              id="quality"
+              label="Quality"
+              value={quality}
+              display={`${quality}%`}
+              min={60}
+              max={100}
+              onChange={setQuality}
+              accentClass="accent-blue-500"
+              disabled={isProcessing}
+            />
+
+            <FieldGroup>
+              <ToggleRow label="Face enhancement" checked={faceEnhancement} onChange={setFaceEnhancement} disabled={isProcessing} />
+              <ToggleRow label="Style preservation" checked={stylePreservation} onChange={setStylePreservation} disabled={isProcessing} />
+              <p className="flex gap-1.5 text-[11px] leading-snug text-zinc-500">
+                <Sparkles size={12} className="mt-px shrink-0 text-blue-400" aria-hidden />
+                For portraits, keep face enhancement on and start at 2x. Use 4x when the source is already sharp.
+              </p>
+            </FieldGroup>
+          </ControlsCard>
+
+          <div className="flex-1 min-w-0 space-y-4">
               <HandoffNotice handoff={handoff} />
               {!hasImage ? (
                 <div className="bg-zinc-900/40 border-2 border-dashed border-zinc-700 rounded-2xl p-12 min-h-105 flex flex-col items-center justify-center text-center space-y-4">
@@ -146,160 +240,6 @@ export default function UpscalePanel() {
                   </div>
                 </div>
               )}
-            </div>
-
-            <div className="xl:col-span-4 space-y-5">
-              <div className="bg-zinc-900/40 border border-zinc-800 rounded-2xl p-5 space-y-5">
-                <h3 className="text-white font-bold text-sm flex items-center gap-2">
-                  <Wand2 size={16} className="text-blue-400" />
-                  Upscale Settings
-                </h3>
-
-                {/* ── Factor ── */}
-                <div className="space-y-2">
-                  <label className="text-zinc-400 text-xs font-bold uppercase tracking-wide">Upscale Factor</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['2x', '4x'] as UpscaleFactor[]).map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => setFactor(option)}
-                        className={`h-10 rounded-lg border text-sm font-bold transition-all ${
-                          factor === option
-                            ? 'bg-blue-600 text-white border-blue-500'
-                            : 'bg-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200 hover:bg-zinc-800'
-                        } disabled:opacity-50 disabled:cursor-not-allowed`}
-                      >
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* ── Format + Quality row ── */}
-                <div className="grid grid-cols-2 gap-3 items-start">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center text-xs font-bold uppercase tracking-wide text-zinc-400 h-4">
-                      <label htmlFor="output-format">Format</label>
-                    </div>
-                    <select
-                      id="output-format"
-                      disabled={isProcessing}
-                      value={format}
-                      onChange={(event) => setFormat(event.target.value as OutputFormat)}
-                      className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 h-10"
-                    >
-                      <option value="PNG">PNG</option>
-                      <option value="JPG">JPG</option>
-                      <option value="WEBP">WEBP</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-zinc-400 h-4">
-                      <label htmlFor="quality">Quality</label>
-                      <span className="text-zinc-300">{quality}%</span>
-                    </div>
-                    <div className="flex items-center h-10">
-                      <input
-                        id="quality"
-                        type="range"
-                        min={60}
-                        max={100}
-                        step={1}
-                        value={quality}
-                        disabled={isProcessing}
-                        onChange={(event) => setQuality(Number(event.target.value))}
-                        className="w-full accent-blue-500 disabled:opacity-50 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* ── Enhancements ── */}
-                <div className="space-y-2">
-                  <label className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 cursor-pointer">
-                    <span className="text-sm text-zinc-300 font-medium">Face enhancement</span>
-                    <input
-                      type="checkbox"
-                      checked={faceEnhancement}
-                      disabled={isProcessing}
-                      onChange={() => setFaceEnhancement((prev) => !prev)}
-                      className="w-4 h-4 accent-blue-500"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 cursor-pointer">
-                    <span className="text-sm text-zinc-300 font-medium">Style preservation</span>
-                    <input
-                      type="checkbox"
-                      checked={stylePreservation}
-                      disabled={isProcessing}
-                      onChange={() => setStylePreservation((prev) => !prev)}
-                      className="w-4 h-4 accent-blue-500"
-                    />
-                  </label>
-                </div>
-
-                {/* ── Divider ── */}
-                <div className="border-t border-zinc-800" />
-
-                {/* ── Output summary ── */}
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <span>Output: <span className="text-zinc-200 font-bold">{factor === '2x' ? '2048×2048' : '4096×4096'}</span></span>
-                  <span>~<span className="text-zinc-200 font-bold">{factor === '2x' ? '5.8' : '12.6'} MB</span> {format}</span>
-                </div>
-
-                {/* ── Primary action ── */}
-                <button
-                  type="button"
-                  onClick={startUpscale}
-                  disabled={!hasImage || isProcessing}
-                  className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-bold text-sm transition-colors"
-                >
-                  {isProcessing ? 'Upscaling...' : 'Upscale Image'}
-                </button>
-
-                {/* ── Export actions ── */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={!hasResult}
-                    className="py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Download size={14} />
-                    Download
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!hasResult}
-                    className="py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Save size={14} />
-                    Save to Assets
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={startNew}
-                  className="w-full py-2.5 rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800/60 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <RotateCcw size={14} />
-                  Start New
-                </button>
-              </div>
-
-              <div className="bg-linear-to-br from-blue-900/20 to-cyan-900/20 border border-blue-800/40 rounded-2xl p-5 space-y-2">
-                <h4 className="text-white text-sm font-bold flex items-center gap-2">
-                  <Sparkles size={14} className="text-blue-400" />
-                  Pro Tip
-                </h4>
-                <p className="text-zinc-300 text-xs leading-relaxed">
-                  For portraits, keep face enhancement on and use 2x first. Use 4x when the source is already sharp.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
   );

@@ -1,8 +1,19 @@
 "use client";
 import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
-import { Upload, Loader, Download, Maximize2, Settings, UserCircle, Info, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
+import { Upload, Loader, Download, Maximize2, UserCircle, Info, Trash2 } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { cn } from '@/lib/utils';
+import {
+  ControlsCard,
+  FIELD_BOX,
+  Field,
+  FieldGroup,
+  ModelRow,
+  RunButton,
+  SliderField,
+  ToggleRow,
+} from '@/components/workspace/ControlsForm';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
@@ -36,7 +47,6 @@ export default function FaceSwapPanel() {
   const [height, setHeight] = useState(1024);
   const [inferenceSteps, setInferenceSteps] = useState(4);
   const [guidanceScale, setGuidanceScale] = useState(1.0);
-  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, isReference: boolean) => {
     const file = e.target.files?.[0];
@@ -93,203 +103,145 @@ export default function FaceSwapPanel() {
     }
   };
 
+  const uploadTile = (
+    kind: 'reference' | 'target',
+    preview: string | null,
+    inputRef: React.RefObject<HTMLInputElement | null>,
+    clear: () => void,
+  ) => {
+    const isReference = kind === 'reference';
+    const title = isReference ? 'Reference face' : 'Target image';
+    return (
+      <Field label={title} htmlFor={`faceswap-${kind}`}>
+        <div
+          className={cn(
+            FIELD_BOX,
+            'group relative flex aspect-square flex-col items-center justify-center overflow-hidden p-3 text-center',
+            !preview && 'cursor-pointer border-dashed border-zinc-700 hover:border-zinc-500 hover:bg-zinc-800/60'
+          )}
+          onClick={() => !preview && inputRef.current?.click()}
+        >
+          {preview ? (
+            <>
+              <img src={preview} className="absolute inset-0 h-full w-full object-cover" alt={title} />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  clear();
+                  if (inputRef.current) inputRef.current.value = '';
+                }}
+                className="absolute top-1.5 right-1.5 rounded-md bg-red-500/80 p-1.5 text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 hover:bg-red-500 focus-visible:opacity-100"
+                title="Remove image"
+                aria-label={`Remove ${title.toLowerCase()}`}
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
+          ) : (
+            <>
+              <Upload size={20} className={cn('mb-1.5 text-zinc-500 transition-colors', isReference ? 'group-hover:text-amber-500' : 'group-hover:text-blue-500')} aria-hidden />
+              <p className="text-xs font-medium text-zinc-300">{isReference ? 'The face to use' : 'The body or scene'}</p>
+              <p className="mt-0.5 text-[10px] text-zinc-500">PNG/JPG, max 10MB</p>
+            </>
+          )}
+          <input
+            id={`faceswap-${kind}`}
+            type="file"
+            className="hidden"
+            accept="image/*"
+            ref={inputRef}
+            onChange={(e) => handleFileChange(e, isReference)}
+          />
+        </div>
+      </Field>
+    );
+  };
+
   return (
         <div className="flex-1 min-w-0 flex flex-col gap-4">
           {/* Header Row */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <UserCircle className="text-zinc-400" size={20} />
-              <h1 className="text-lg font-bold text-white">Face Swap</h1>
-              <Info size={14} className="text-zinc-500 cursor-pointer hover:text-zinc-300" />
-            </div>
-            {/* Model Badge */}
-            <button
-              type="button"
-              className="ml-2 flex items-center gap-2 rounded-full border border-emerald-700/40 bg-emerald-900/30 px-3 py-1 transition-colors hover:border-emerald-600/60 hover:bg-emerald-900/45 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
-            >
-              <div className="w-2 h-2 bg-emerald-500 rounded-full" />
-              <span className="text-sm text-emerald-300 font-medium">FLUX.2 Klein 9B</span>
-            </button>
+          <div className="flex items-center gap-2">
+            <UserCircle className="text-zinc-400" size={20} />
+            <h1 className="text-lg font-bold text-white">Face Swap</h1>
+            <Info size={14} className="text-zinc-500 cursor-pointer hover:text-zinc-300" />
           </div>
 
           <HandoffNotice handoff={handoff} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-4">
-            {/* Left Column - Inputs & Settings */}
-            <div className="space-y-6">
-              
-              {/* Image Inputs */}
-              <div className="grid grid-cols-2 gap-4">
-                {/* Reference Image Input */}
-                <div 
-                  className={`bg-zinc-900 border ${referencePreview ? 'border-zinc-700' : 'border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/80'} transition-all rounded-xl p-4 flex flex-col items-center justify-center min-h-[240px] text-center relative overflow-hidden group ${!referencePreview && 'cursor-pointer'}`}
-                  onClick={() => !referencePreview && refInputRef.current?.click()}
-                >
-                  {referencePreview ? (
-                    <>
-                      <img src={referencePreview} className="absolute inset-0 w-full h-full object-cover" alt="Reference Face" />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setReferenceFile(null);
-                            setReferencePreview(null);
-                            if (refInputRef.current) refInputRef.current.value = "";
-                          }}
-                          className="absolute top-3 right-3 bg-red-500/80 hover:bg-red-500 text-white p-2.5 rounded-xl transition-transform hover:scale-105 shadow-xl"
-                          title="Remove Image"
-                        >
-                          <Trash2 size={20} />
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={32} className="text-zinc-500 mb-3 group-hover:text-amber-500 transition-colors" />
-                      <p className="text-zinc-300 font-medium">Reference Face</p>
-                      <p className="text-zinc-500 text-xs mt-1">Upload the face to swap<br/>(PNG/JPG max 10MB)</p>
-                    </>
-                  )}
-                  <input type="file" title="Upload Reference Face" aria-label="Upload Reference Face" className="hidden" accept="image/*" ref={refInputRef} onChange={(e) => handleFileChange(e, true)} />
-                </div>
+          <div className="flex flex-col lg:flex-row gap-5">
+            {/* Left: every input in one container, Run pinned in its footer */}
+            <ControlsCard
+              className="lg:w-80 xl:w-96 shrink-0"
+              footer={
+                <>
+                  <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-lg" />
+                  <RunButton
+                    onClick={handleGenerate}
+                    disabled={isLoading || !referenceFile || !targetFile}
+                    ready={!!referenceFile && !!targetFile}
+                    className="bg-orange-600 text-white shadow-lg shadow-orange-900/20 hover:bg-orange-500"
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader size={16} className="animate-spin" />
+                        Swapping...
+                      </>
+                    ) : (
+                      'Run Face Swap'
+                    )}
+                  </RunButton>
+                </>
+              }
+            >
+              <Field label="Model">
+                <ModelRow name="FLUX.2 Klein 9B" creator="Black Forest Labs" thumbnail="from-blue-600 via-sky-500 to-cyan-400" />
+              </Field>
 
-                {/* Target Image Input */}
-                <div 
-                  className={`bg-zinc-900 border ${targetPreview ? 'border-zinc-700' : 'border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/80'} transition-all rounded-xl p-4 flex flex-col items-center justify-center min-h-[240px] text-center relative overflow-hidden group ${!targetPreview && 'cursor-pointer'}`}
-                  onClick={() => !targetPreview && targetInputRef.current?.click()}
-                >
-                  {targetPreview ? (
-                    <>
-                      <img src={targetPreview} className="absolute inset-0 w-full h-full object-cover" alt="Target Body" />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTargetFile(null);
-                            setTargetPreview(null);
-                            if (targetInputRef.current) targetInputRef.current.value = "";
-                          }}
-                          className="absolute top-3 right-3 bg-red-500/80 hover:bg-red-500 text-white p-2.5 rounded-xl transition-transform hover:scale-105 shadow-xl"
-                          title="Remove Image"
-                        >
-                          <Trash2 size={20} />
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={32} className="text-zinc-500 mb-3 group-hover:text-blue-500 transition-colors" />
-                      <p className="text-zinc-300 font-medium">Target Image</p>
-                      <p className="text-zinc-500 text-xs mt-1">Upload the body/scene<br/>(PNG/JPG max 10MB)</p>
-                    </>
-                  )}
-                  <input type="file" title="Upload Target Image" aria-label="Upload Target Image" className="hidden" accept="image/*" ref={targetInputRef} onChange={(e) => handleFileChange(e, false)} />
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                {uploadTile('reference', referencePreview, refInputRef, () => {
+                  setReferenceFile(null);
+                  setReferencePreview(null);
+                })}
+                {uploadTile('target', targetPreview, targetInputRef, () => {
+                  setTargetFile(null);
+                  setTargetPreview(null);
+                })}
               </div>
 
-              {/* Advanced Settings */}
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-                <button 
-                  onClick={() => setShowAdvancedSettings(!showAdvancedSettings)}
-                  className="w-full flex items-center justify-between p-5 hover:bg-zinc-800/50 transition-colors focus:outline-none"
-                >
-                  <div className="flex items-center gap-2 text-zinc-300 font-semibold text-sm">
-                    <Settings size={16} /> Advanced Settings
-                  </div>
-                  <div className="text-zinc-500">
-                    {showAdvancedSettings ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                  </div>
-                </button>
-                
-                {showAdvancedSettings && (
-                  <div className="px-5 pb-5 space-y-5 border-t border-zinc-800/50 pt-5">
-                    {/* Seed */}
-                    <div>
-                      <div className="flex justify-between text-xs text-zinc-400 mb-2">
-                      <span className="font-semibold text-zinc-300">Seed</span>
-                      <input 
-                        type="number" 
-                        title="Seed value"
-                        aria-label="Seed value"
-                        value={seed} 
-                        onChange={(e) => setSeed(Number(e.target.value))}
-                        className="bg-zinc-950 border border-zinc-800 rounded px-2 w-24 py-0.5 text-zinc-200 text-right focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all"
-                      />
-                    </div>
-                    <input type="range" title="Seed selector" aria-label="Seed selector" min="0" max="2147483647" value={seed} onChange={(e) => setSeed(Number(e.target.value))} className="w-full accent-zinc-500" disabled={randomizeSeed}/>
-                    <label className="flex items-center gap-2 mt-3 text-xs text-zinc-400 font-medium cursor-pointer max-w-fit">
-                      <input 
-                        type="checkbox" 
-                        title="Randomize seed"
-                        aria-label="Randomize seed"
-                        checked={randomizeSeed} 
-                        onChange={(e) => setRandomizeSeed(e.target.checked)} 
-                        className="bg-zinc-950 border-zinc-800 rounded text-zinc-500 focus:ring-zinc-600 focus:ring-1 w-4 h-4"
-                      />
-                      Randomize seed
-                    </label>
-                  </div>
-
-                  {/* Width & Height */}
-                  <div className="grid grid-cols-2 gap-6">
-                    <div>
-                      <div className="flex justify-between text-xs text-zinc-400 mb-2">
-                        <span className="font-semibold text-zinc-300">Width</span>
-                        <span className="bg-zinc-800 px-2 py-0.5 rounded text-zinc-300">{width} px</span>
-                      </div>
-                      <input type="range" title="Image width" aria-label="Image width" min="256" max="1024" step="64" value={width} onChange={(e) => setWidth(Number(e.target.value))} className="w-full accent-zinc-500"/>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs text-zinc-400 mb-2">
-                        <span className="font-semibold text-zinc-300">Height</span>
-                        <span className="bg-zinc-800 px-2 py-0.5 rounded text-zinc-300">{height} px</span>
-                      </div>
-                      <input type="range" title="Image height" aria-label="Image height" min="256" max="1024" step="64" value={height} onChange={(e) => setHeight(Number(e.target.value))} className="w-full accent-zinc-500"/>
+              <FieldGroup>
+                <Field label="Seed" htmlFor="faceswap-seed">
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="faceswap-seed"
+                      type="number"
+                      min={0}
+                      value={seed}
+                      disabled={randomizeSeed}
+                      onChange={(e) => setSeed(Number(e.target.value))}
+                      className={cn(FIELD_BOX, 'h-9 min-w-0 flex-1 px-3 text-sm text-zinc-200 focus:border-zinc-600 focus:outline-none disabled:text-zinc-600')}
+                    />
+                    <div className="w-32 shrink-0">
+                      <ToggleRow label="Random" checked={randomizeSeed} onChange={setRandomizeSeed} />
                     </div>
                   </div>
-
-                  {/* Steps & Guidance */}
-                  <div className="grid grid-cols-2 gap-6 pt-1">
-                    <div>
-                      <div className="flex justify-between text-xs text-zinc-400 mb-2">
-                        <span className="font-semibold text-zinc-300">Inference Steps</span>
-                        <span className="bg-zinc-800 px-2 py-0.5 rounded text-zinc-300">{inferenceSteps}</span>
-                      </div>
-                      <input type="range" title="Inference steps" aria-label="Inference steps" min="1" max="20" step="1" value={inferenceSteps} onChange={(e) => setInferenceSteps(Number(e.target.value))} className="w-full accent-zinc-500"/>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-xs text-zinc-400 mb-2">
-                        <span className="font-semibold text-zinc-300">Guidance Scale</span>
-                        <span className="bg-zinc-800 px-2 py-0.5 rounded text-zinc-300">{guidanceScale}</span>
-                      </div>
-                      <input type="range" title="Guidance scale" aria-label="Guidance scale" min="0" max="5" step="0.1" value={guidanceScale} onChange={(e) => setGuidanceScale(Number(e.target.value))} className="w-full accent-zinc-500"/>
-                    </div>
-                  </div>
+                </Field>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                  <SliderField id="faceswap-width" label="Width" value={width} display={`${width}px`} min={256} max={1024} step={64} onChange={setWidth} accentClass="accent-orange-500" />
+                  <SliderField id="faceswap-height" label="Height" value={height} display={`${height}px`} min={256} max={1024} step={64} onChange={setHeight} accentClass="accent-orange-500" />
+                  <SliderField id="faceswap-steps" label="Steps" value={inferenceSteps} min={1} max={20} onChange={setInferenceSteps} accentClass="accent-orange-500" />
+                  <SliderField id="faceswap-guidance" label="Guidance" value={guidanceScale} min={0} max={5} step={0.1} onChange={setGuidanceScale} accentClass="accent-orange-500" />
                 </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                   onClick={handleGenerate}
-                   disabled={isLoading || !referenceFile || !targetFile}
-                   className="flex-1 py-4 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-white font-bold tracking-wide transition-colors flex items-center justify-center gap-2 shadow-lg shadow-orange-900/20"
-                >
-                  {isLoading ? <Loader className="animate-spin" /> : "Run Face Swap"}
-                </button>
-              </div>
-              
-              <ErrorBanner error={error} onDismiss={() => setError(null)} className="rounded-xl p-4" />
-
-            </div>
+              </FieldGroup>
+            </ControlsCard>
 
             {/* Right Column - Output */}
-            <div className="bg-zinc-900 border border-zinc-800 rounded-xl min-h-[600px] flex flex-col relative overflow-hidden group">
+            <div className="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded-xl min-h-[600px] flex flex-col relative overflow-hidden group">
               {/* Output Header */}
               <div className="h-12 border-b border-zinc-800 flex items-center justify-between px-4 shrink-0 bg-zinc-900/50">
                 <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Output Result</h3>
                 {generatedUrl && (
-                   <button 
+                   <button
                      onClick={() => {
                        const a = document.createElement("a");
                        a.href = generatedUrl;
@@ -303,7 +255,7 @@ export default function FaceSwapPanel() {
                    </button>
                 )}
               </div>
-              
+
               <div className="flex-1 flex items-center justify-center p-4 bg-zinc-950">
                  {!generatedUrl && !isLoading && (
                    <div className="text-center text-zinc-600">
@@ -319,10 +271,10 @@ export default function FaceSwapPanel() {
                    </div>
                  )}
                  {generatedUrl && !isLoading && (
-                   <img 
-                     src={generatedUrl} 
-                     className="w-full h-full object-contain rounded-lg" 
-                     alt="Result" 
+                   <img
+                     src={generatedUrl}
+                     className="w-full h-full object-contain rounded-lg"
+                     alt="Result"
                    />
                  )}
               </div>

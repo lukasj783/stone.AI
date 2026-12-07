@@ -1,19 +1,26 @@
 "use client";
-import React, { useState, useRef, useEffect, Suspense } from 'react';
+import React, { useState, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Upload,
   Sparkles,
-  ChevronDown,
   Box as BoxIcon,
   Maximize,
-  Grid,
   Download,
-  Settings2,
   StopCircle,
   Camera
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { cn } from '@/lib/utils';
+import {
+  ControlsCard,
+  FIELD_BOX,
+  Field,
+  FieldGroup,
+  RunButton,
+  SliderField,
+  Stepper,
+} from '@/components/workspace/ControlsForm';
 import { generateMultipleAngle } from '@/lib/api/image-generation';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
@@ -25,7 +32,8 @@ export default function MultipleAnglePanel() {
   const [azimuth, setAzimuth] = useState(180);
   const [tilt, setTilt] = useState(15);
   const [numImages, setNumImages] = useState(4);
-  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  // Shown in the form but not sent yet: generateMultipleAngle takes only the image and prompt.
+  const [guidance, setGuidance] = useState(7.5);
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -91,132 +99,70 @@ export default function MultipleAnglePanel() {
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
-        {/* Middle Column: Generator Controls */}
-        <div className="lg:w-80 space-y-6 shrink-0 flex flex-col">
-          <div className="bg-zinc-950 border border-zinc-800/60 rounded-2xl p-5 space-y-5">
-            <div className="flex items-center gap-2 mb-2">
-              <Camera className="text-purple-400" size={18} />
-              <h2 className="text-sm font-bold text-white uppercase tracking-wider">Multi-Angle Generator</h2>
-            </div>
+        {/* Left: every input in one container, Generate pinned in its footer */}
+        <ControlsCard
+          className="lg:w-80 xl:w-96 shrink-0"
+          footer={
+            <>
+              {errorMsg && <p role="alert" className="text-xs font-semibold text-red-400">{errorMsg}</p>}
+              <RunButton onClick={handleGenerate} disabled={isGenerating} ready={!!uploadedFile}>
+                <Sparkles size={16} />
+                {isGenerating ? 'Processing...' : 'Generate Multi-Angle'}
+              </RunButton>
+            </>
+          }
+        >
+          <div className="flex items-center gap-2">
+            <Camera className="text-purple-400" size={16} />
+            <h2 className="text-sm font-bold text-white">Multi-Angle Generator</h2>
+          </div>
 
-            <HandoffNotice handoff={handoff} />
+          <HandoffNotice handoff={handoff} />
 
-            {/* Upload Box */}
-            <div 
-              className="relative bg-zinc-900/50 rounded-xl p-4 border border-zinc-800 border-dashed hover:border-purple-500/50 transition-colors cursor-pointer group flex flex-col items-center justify-center py-8"
+          <Field label="Reference image" htmlFor="image-upload">
+            <div
+              className={cn(
+                FIELD_BOX,
+                'group relative flex h-28 cursor-pointer flex-col items-center justify-center overflow-hidden',
+                !uploadedImage && 'border-dashed border-zinc-700 hover:border-purple-500/60'
+              )}
               onClick={() => document.getElementById('image-upload')?.click()}
             >
-               {uploadedImage ? (
-                 <div className="absolute inset-0 rounded-xl overflow-hidden opacity-40 group-hover:opacity-20 transition-opacity">
-                    <img src={uploadedImage} alt="Reference" className="w-full h-full object-cover" />
-                 </div>
-               ) : null}
-              <Upload className="text-zinc-500 group-hover:text-purple-400 mb-3 relative z-10 transition-colors" size={24} />
-              <span className="text-[11px] uppercase font-bold tracking-widest text-zinc-400 group-hover:text-white relative z-10 transition-colors">Reference Image</span>
-              <input id="image-upload" type="file" title="Upload Reference Image" aria-label="Upload Reference Image" accept="image/*" className="hidden" onChange={handleImageUpload} />
+              {uploadedImage && (
+                <img src={uploadedImage} alt="Reference" className="absolute inset-0 h-full w-full object-contain opacity-70 transition-opacity group-hover:opacity-30" />
+              )}
+              <Upload className="relative z-10 mb-1.5 text-zinc-500 transition-colors group-hover:text-purple-400" size={18} aria-hidden />
+              <span className="relative z-10 text-xs font-medium text-zinc-300 transition-colors group-hover:text-white">
+                {uploadedImage ? 'Replace image' : 'Click to upload'}
+              </span>
+              <input id="image-upload" type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
             </div>
+          </Field>
 
-            {/* Prompt Area */}
-            <div className="space-y-2">
-              <label htmlFor="primary-prompt" className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest pl-1">Primary Prompt</label>
-              <textarea 
-                id="primary-prompt"
-                title="Primary Prompt"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                className="w-full bg-black text-white text-sm rounded-xl border border-zinc-800 p-3 focus:ring-1 focus:ring-purple-500 resize-none h-24 placeholder:text-zinc-600 transition-all outline-none" 
-                placeholder="Describe the material, lighting, and cinematic mood..."
-              ></textarea>
+          <Field label="Prompt" htmlFor="primary-prompt">
+            <textarea
+              id="primary-prompt"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={3}
+              className={cn(FIELD_BOX, 'block w-full resize-none px-3 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
+              placeholder="Describe the material, lighting, and cinematic mood..."
+            />
+          </Field>
+
+          <FieldGroup>
+            <div className="grid grid-cols-2 gap-3">
+              <SliderField id="azimuth-angle" label="Azimuth" value={azimuth} display={`${azimuth}°`} min={0} max={360} onChange={setAzimuth} />
+              <SliderField id="vertical-tilt" label="Tilt" value={tilt} display={`${tilt}°`} min={-45} max={90} onChange={setTilt} />
             </div>
-
-            {/* Angle Sliders */}
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <div className="flex justify-between items-center px-1">
-                  <label htmlFor="azimuth-angle" className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Azimuth Angle</label>
-                  <span className="text-[10px] text-purple-400 font-mono">{azimuth}°</span>
-                </div>
-                <input 
-                  id="azimuth-angle" title="Azimuth Angle" aria-label="Azimuth Angle"
-                  type="range" min="0" max="360" value={azimuth} onChange={(e) => setAzimuth(parseInt(e.target.value))}
-                  className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500 range-sm" 
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between items-center px-1">
-                  <label htmlFor="vertical-tilt" className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Vertical Tilt</label>
-                  <span className="text-[10px] text-purple-400 font-mono">{tilt}°</span>
-                </div>
-                <input 
-                  id="vertical-tilt" title="Vertical Tilt" aria-label="Vertical Tilt"
-                  type="range" min="-45" max="90" value={tilt} onChange={(e) => setTilt(parseInt(e.target.value))}
-                  className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500 range-sm" 
-                />
-              </div>
-              
-              <div className="space-y-1 pt-2">
-                <div className="flex justify-between items-center px-1">
-                  <label htmlFor="output-count" className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">Output Count</label>
-                  <span className="text-[10px] text-purple-400 font-mono">{numImages}</span>
-                </div>
-                <input 
-                  id="output-count" title="Output Count" aria-label="Output Count"
-                  type="range" min="1" max="8" value={numImages} onChange={(e) => setNumImages(parseInt(e.target.value))}
-                  className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500 range-sm" 
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Outputs" id="output-count">
+                <Stepper labelledBy="output-count" value={numImages} min={1} max={8} onChange={setNumImages} />
+              </Field>
+              <SliderField id="guidance-scale" label="Guidance" value={guidance} min={1} max={20} step={0.5} onChange={setGuidance} />
             </div>
-
-            {/* Advanced Settings Accordion */}
-            <div className="border-t border-zinc-800/60 pt-4 mt-4">
-              <button 
-                onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
-                className="flex items-center justify-between w-full text-[10px] font-bold text-zinc-500 uppercase tracking-widest hover:text-zinc-300 transition-colors"
-              >
-                Advanced Settings
-                <ChevronDown size={14} className={`transition-transform duration-300 ${isAdvancedOpen ? 'rotate-180' : ''}`} />
-              </button>
-              
-              <AnimatePresence>
-                {isAdvancedOpen && (
-                  <motion.div 
-                    initial={{ height: 0, opacity: 0 }} 
-                    animate={{ height: 'auto', opacity: 1 }} 
-                    exit={{ height: 0, opacity: 0 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="pt-4 space-y-4">
-                      {/* Placeholder for advanced settings */}
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[10px] text-zinc-500 uppercase">
-                          <label htmlFor="guidance-scale">Guidance Scale</label>
-                          <span className="text-purple-400">7.5</span>
-                        </div>
-                        <input id="guidance-scale" title="Guidance Scale" aria-label="Guidance Scale" type="range" min="1" max="20" step="0.5" defaultValue="7.5" className="w-full h-1 bg-zinc-800 rounded-lg appearance-none accent-purple-500" />
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {errorMsg && (
-              <div className="text-red-400 text-xs font-semibold px-2 py-1">
-                {errorMsg}
-              </div>
-            )}
-
-            <button 
-              onClick={handleGenerate}
-              disabled={isGenerating}
-              className="w-full bg-linear-to-br from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-purple-500/20 active:scale-[0.98]"
-            >
-              <Sparkles size={16} />
-              {isGenerating ? 'Processing...' : 'Generate Multi-Angle'}
-            </button>
-          </div>
-        </div>
+          </FieldGroup>
+        </ControlsCard>
 
         {/* Right Column: 3D Preview & Results */}
         <div className="flex flex-col flex-1 min-w-0 bg-zinc-950/50 rounded-2xl border border-zinc-800/40 relative overflow-hidden h-200 lg:h-auto">

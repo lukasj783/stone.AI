@@ -23,6 +23,7 @@ import {
   CheckCircle,
   Download,
   Maximize2,
+  Zap,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -30,6 +31,17 @@ import { cn } from '@/lib/utils';
 import { ImageModel as ApiImageModel } from '@/lib/types/image-generation';
 import { supabase } from '@/lib/supabaseClient';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import {
+  ControlsCard,
+  FIELD_BOX,
+  Field,
+  FieldGroup,
+  ModelRow,
+  RunButton,
+  Segmented,
+  SelectField,
+  Stepper,
+} from '@/components/workspace/ControlsForm';
 
 // Sample style images configuration - rows of styles
 const styleImages = [
@@ -166,9 +178,6 @@ export default function ChatToEditPage() {
   const [numImages, setNumImages] = useState(1);
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
-  const [guidanceOpen, setGuidanceOpen] = useState(true);
-  const [outputOpen, setOutputOpen] = useState(true);
-  const [advancedOpen, setAdvancedOpen] = useState(true);
   const [uploadedImages, setUploadedImages] = useState<Array<{url: string, file: File | null, tag: string, supabaseUrl?: string}>>([]);
   const [chatHistory, setChatHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string; image?: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -336,304 +345,164 @@ export default function ChatToEditPage() {
               <h1 className="text-lg font-bold text-white">Chat to Edit</h1>
               <Info size={14} className="text-zinc-500 cursor-pointer hover:text-zinc-300" />
             </div>
-            {/* Model Badge */}
-            <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-linear-to-r from-purple-900/40 via-indigo-900/30 to-zinc-900 px-3 py-1.5 flex items-center gap-3">
-              <div className="flex items-center gap-2">
-                <div className="w-2 h-2 bg-emerald-500 rounded-full" />
-                <span className="text-sm font-bold text-white tracking-wide">{selectedModel.name}</span>
-                {/* The Provider Badge exactly like Create Page */}
-                <span className={cn(
-                  "text-[9px] font-bold px-1.5 py-0.5 flex items-center justify-center rounded-sm uppercase tracking-wider", 
-                  selectedModel.provider === 'wavespeed' ? "bg-cyan-900/60 text-cyan-300" : "bg-purple-900/60 text-purple-300"
-                )}>
-                  {selectedModel.provider}
-                </span>
-                {selectedModel.isNew && (
-                  <span className="text-[10px] font-bold bg-emerald-600 text-white px-1.5 py-0.5 rounded">NEW</span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setModelSelectorOpen(true)}
-                className="shrink-0 flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-2.5 py-1 rounded border border-white/10 transition-colors ml-2"
-              >
-                Switch
-              </button>
-            </div>
-            <span className="text-xs text-yellow-500 ml-2 font-medium">&#x26A1; 40 credits each</span>
           </div>
 
           {/* Main Content Grid */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 flex-1 min-h-0">
-            {/* Left Panel - Prompt and Guidance */}
-            <div className="xl:col-span-4 flex flex-col gap-4 overflow-y-auto pr-2 pb-2">
-              <div className="space-y-4">
-                {/* Input Image Section */}
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
-                    <span>Input Image</span>
-                    <Info size={12} className="text-zinc-600" />
-                  </div>
-                  <div
-                    className={`relative border-2 border-dashed rounded-xl flex flex-col items-center justify-center text-center transition-colors ${
-                      uploadedImages.length > 0 ? "p-4 border-zinc-800 bg-zinc-900/50" : "p-6 border-zinc-700 bg-zinc-900 cursor-pointer hover:border-blue-500"
-                    }`}
-                    onClick={() => fileInputRef.current?.click()}
+            {/* Left Panel: every input in one container, Generate pinned in its footer */}
+            <ControlsCard
+              className="xl:col-span-4"
+              footer={
+                <>
+                  <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-lg" />
+                  <RunButton
+                    onClick={handleGenerateImage}
+                    disabled={isLoading || uploadedImages.length === 0 || !message.trim()}
+                    ready={uploadedImages.length > 0 && !!message.trim()}
+                    className="bg-blue-600 text-white hover:bg-blue-500"
                   >
-                    {uploadedImages.length > 0 ? (
-                      <div className="w-full grid grid-cols-2 gap-2">
-                        {uploadedImages.map((img, idx) => (
-                          <div 
-                            key={idx} 
-                            className={`relative w-full h-24 flex items-center justify-center bg-zinc-950 rounded-lg border group transition-all duration-200 ${
-                              message.includes(`[${img.tag}]`) ? 'border-blue-500 ring-2 ring-blue-500/50 bg-blue-900/10' : 'border-zinc-800'
-                            }`}
-                          >
-                            <img src={img.url} className="max-h-full max-w-full rounded-md object-contain" alt={`Uploaded ${idx + 1}`} />
-                            <button
-                              type="button"
-                              aria-label="Remove image"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setUploadedImages(prev => prev.filter((_, i) => i !== idx));
-                              }}
-                              className="absolute top-1 right-1 p-1 bg-red-500/80 hover:bg-red-600 rounded-full transition-colors opacity-0 group-hover:opacity-100"
-                            >
-                              <X size={12} className="text-white" />
-                            </button>
-                            <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setMessage(prev => prev ? `${prev} [${img.tag}] ` : `[${img.tag}] `);
-                                }}
-                                className="absolute bottom-1 right-1 bg-zinc-900/90 text-[10px] text-blue-400 font-mono px-2 py-0.5 rounded border border-zinc-700 hover:text-white hover:border-blue-500 z-10 transition-colors shadow-lg"
-                                title="Click to insert into prompt"
-                            >
-                              +{img.tag}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
+                    {isLoading ? (
+                      <>
+                        <Loader size={16} className="animate-spin" />
+                        Generating...
+                      </>
                     ) : (
                       <>
-                        <Upload size={24} className="text-zinc-500 mb-2" />
-                        <span className="text-sm font-medium text-zinc-300">Click to upload image(s)</span>
+                        <Sparkles size={16} />
+                        Generate
                       </>
                     )}
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    title="Upload images"
-                    aria-label="Upload images"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </div>
+                  </RunButton>
+                  <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+                    <Zap size={11} className="text-amber-400" aria-hidden />
+                    <span className="font-semibold text-amber-400">40 credits</span> per image
+                  </p>
+                </>
+              }
+            >
+              <Field label="Model">
+                <ModelRow
+                  name={selectedModel.name}
+                  creator={selectedModel.creator}
+                  provider={selectedModel.provider}
+                  thumbnail={selectedModel.thumbnail}
+                  badge={selectedModel.isNew && (
+                    <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white">NEW</span>
+                  )}
+                  onClick={() => setModelSelectorOpen(true)}
+                />
+              </Field>
 
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
-                    <span>Prompt</span>
-                    <Info size={12} className="text-zinc-600" />
-                    <ChevronDown size={14} className="text-zinc-600" />
-                  </div>
-                  <div className="relative bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden focus-within:border-zinc-600 transition-colors h-32">
-                    <HighlightTextarea
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      tags={uploadedImages.map((img) => img.tag)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                          e.preventDefault();
-                          handleGenerateImage();
-                        }
-                      }}
-                      title="Prompt"
-                      aria-label="Prompt"
-                      placeholder="Describe how you want this image edited. For example: remove the background..."
-                      rows={6}
-                      className="w-full h-full pb-8"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/40 p-3">
-                  <button
-                    type="button"
-                    onClick={() => setGuidanceOpen((prev) => !prev)}
-                    className="w-full flex items-center justify-between text-sm font-semibold text-zinc-200 px-2 py-2 rounded-lg hover:bg-zinc-900/60 transition-colors"
-                  >
-                    <span className="flex items-center gap-2">
-                      <SlidersHorizontal size={14} />
-                      Image Guidance
-                    </span>
-                    <ChevronDown
-                      size={14}
-                      className={cn('text-zinc-500 transition-transform', guidanceOpen && 'rotate-180')}
-                    />
-                  </button>
-
-                  <AnimatePresence initial={false}>
-                    {guidanceOpen && (
-                      <motion.div
-                        key="guidance-body"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="overflow-hidden"
-                      >
-                        <div className="border-t border-zinc-900 pt-3 space-y-3">
+              {/* Input images */}
+              <Field label="Input images" htmlFor="chat-upload">
+                <div
+                  className={cn(
+                    FIELD_BOX,
+                    'relative flex flex-col items-center justify-center text-center',
+                    uploadedImages.length > 0 ? 'p-2' : 'cursor-pointer border-dashed border-zinc-700 py-5 hover:border-blue-500'
+                  )}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {uploadedImages.length > 0 ? (
+                    <div className="grid w-full grid-cols-3 gap-2">
+                      {uploadedImages.map((img, idx) => (
+                        <div
+                          key={idx}
+                          className={cn(
+                            'group relative flex aspect-square w-full items-center justify-center rounded-md border bg-zinc-950 transition-all duration-200',
+                            message.includes(`[${img.tag}]`) ? 'border-blue-500 bg-blue-900/10 ring-2 ring-blue-500/50' : 'border-zinc-800'
+                          )}
+                        >
+                          <img src={img.url} className="max-h-full max-w-full rounded object-contain" alt={`Uploaded ${idx + 1}`} />
                           <button
                             type="button"
-                            onClick={() => setOutputOpen((prev) => !prev)}
-                            className="w-full flex items-center justify-between px-2"
+                            aria-label="Remove image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setUploadedImages(prev => prev.filter((_, i) => i !== idx));
+                            }}
+                            className="absolute top-1 right-1 rounded-full bg-red-500/80 p-1 opacity-0 transition-colors group-hover:opacity-100 hover:bg-red-600"
                           >
-                            <div className="text-sm font-semibold text-zinc-200">Output Settings</div>
-                            <ChevronDown
-                              size={14}
-                              className={cn('text-zinc-500 transition-transform', outputOpen && 'rotate-180')}
-                            />
+                            <X size={10} className="text-white" />
                           </button>
-
-                          <AnimatePresence initial={false}>
-                            {outputOpen && (
-                              <motion.div
-                                key="output-body"
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.2 }}
-                                className="overflow-hidden"
-                              >
-                                <div className="space-y-3 px-2">
-                                  <div>
-                                    <div className="flex items-center justify-between text-xs text-zinc-500 mb-2">
-                                      <span>Size</span>
-                                      <span className="text-emerald-400">Active</span>
-                                    </div>
-                                    <div className="relative">
-                                      <select
-                                        value={sizePreset}
-                                        onChange={(e) => setSizePreset(e.target.value)}
-                                        title="Output size"
-                                        aria-label="Output size"
-                                        className="w-full appearance-none bg-zinc-900 border border-zinc-800 text-zinc-300 text-sm rounded-lg px-3 py-2 pr-9 focus:outline-none focus:border-zinc-700"
-                                      >
-                                        <option value="Classic (4:3)">Classic (4:3)</option>
-                                        <option value="Square (1:1)">Square (1:1)</option>
-                                        <option value="Portrait (3:4)">Portrait (3:4)</option>
-                                        <option value="Landscape (16:9)">Landscape (16:9)</option>
-                                        <option value="Panoramic (21:9)">Panoramic (21:9)</option>
-                                        <option value="Cinematic (2.39:1)">Cinematic (2.39:1)</option>
-                                      </select>
-                                      <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
-                                    </div>
-                                  </div>
-
-                                  {selectedModel.apiModel === 'nanobanana2' && (
-                                    <div className="space-y-2">
-                                      <div className="text-xs text-zinc-500">Resolution</div>
-                                      <div className="flex items-center gap-2">
-                                        {['1K', '2K', '4K'].map((value) => (
-                                          <button
-                                            key={value}
-                                            type="button"
-                                            onClick={() => setResolution(value)}
-                                            className={cn(
-                                              'flex-1 rounded-lg border text-xs font-bold py-1.5 transition-colors',
-                                              resolution === value
-                                                ? 'bg-blue-600/30 border-blue-500 text-white'
-                                                : 'bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300'
-                                            )}
-                                          >
-                                            {value}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-
-                          <div className="border-t border-zinc-900 pt-3 space-y-3">
-                            <button
-                              type="button"
-                              onClick={() => setAdvancedOpen((prev) => !prev)}
-                              className="w-full flex items-center justify-between px-2"
-                            >
-                              <div className="text-sm font-semibold text-zinc-200">Advanced Settings</div>
-                              <ChevronDown
-                                size={14}
-                                className={cn('text-zinc-500 transition-transform', advancedOpen && 'rotate-180')}
-                              />
-                            </button>
-
-                            <AnimatePresence initial={false}>
-                              {advancedOpen && (
-                                <motion.div
-                                  key="advanced-body"
-                                  initial={{ height: 0, opacity: 0 }}
-                                  animate={{ height: 'auto', opacity: 1 }}
-                                  exit={{ height: 0, opacity: 0 }}
-                                  transition={{ duration: 0.2 }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="space-y-3 px-2">
-                                    <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2">
-                                      <span className="text-xs font-semibold text-zinc-300">Number of Images</span>
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={8}
-                                        value={numImages}
-                                        onChange={(e) => {
-                                          const nextValue = Number(e.target.value);
-                                          const normalized = Number.isNaN(nextValue)
-                                            ? 1
-                                            : Math.min(8, Math.max(1, nextValue));
-                                          setNumImages(normalized);
-                                        }}
-                                        title="Number of images"
-                                        aria-label="Number of images"
-                                        className="w-14 bg-zinc-800 border border-zinc-700 text-white text-xs text-center rounded-md py-1 focus:outline-none focus:border-zinc-500"
-                                      />
-                                    </div>
-                                  </div>
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMessage(prev => prev ? `${prev} [${img.tag}] ` : `[${img.tag}] `);
+                            }}
+                            className="absolute bottom-1 left-1/2 z-10 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[10px] text-blue-400 shadow-lg transition-colors hover:border-blue-500 hover:text-white"
+                            title="Click to insert into prompt"
+                          >
+                            +{img.tag}
+                          </button>
                         </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <button
-                  onClick={handleGenerateImage}
-                  disabled={isLoading || uploadedImages.length === 0 || !message.trim()}
-                  className="w-full px-4 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-700 disabled:cursor-not-allowed text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all text-sm"
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader size={16} className="animate-spin" />
-                      Generating...
-                    </>
+                      ))}
+                      <div className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-zinc-700 text-zinc-500 transition-colors hover:border-blue-500 hover:text-zinc-300">
+                        <Plus size={16} aria-hidden />
+                        <span className="text-[10px] font-semibold">Add</span>
+                      </div>
+                    </div>
                   ) : (
                     <>
-                      <Sparkles size={16} />
-                      Generate
+                      <Upload size={18} className="mb-1.5 text-zinc-500" aria-hidden />
+                      <span className="text-sm font-medium text-zinc-300">Click to upload image(s)</span>
                     </>
                   )}
-                </button>
-              </div>
-              <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="mt-2 rounded-lg" />
-            </div>
+                </div>
+                <input
+                  id="chat-upload"
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </Field>
+
+              <Field label="Prompt">
+                <div className={cn(FIELD_BOX, 'h-28 overflow-hidden focus-within:border-zinc-600')}>
+                  <HighlightTextarea
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    tags={uploadedImages.map((img) => img.tag)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault();
+                        handleGenerateImage();
+                      }
+                    }}
+                    title="Prompt"
+                    aria-label="Prompt"
+                    placeholder="Describe how you want this image edited. For example: remove the background..."
+                    rows={4}
+                    className="h-full w-full"
+                  />
+                </div>
+              </Field>
+
+              <FieldGroup>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Size" htmlFor="chat-size">
+                    <SelectField
+                      id="chat-size"
+                      value={sizePreset}
+                      onChange={setSizePreset}
+                      options={Object.keys(sizePresetToAspectRatio)}
+                    />
+                  </Field>
+                  <Field label="Images" id="chat-count">
+                    <Stepper labelledBy="chat-count" value={numImages} min={1} max={8} onChange={setNumImages} />
+                  </Field>
+                </div>
+                {selectedModel.apiModel === 'nanobanana2' && (
+                  <Field label="Resolution" id="chat-resolution">
+                    <Segmented labelledBy="chat-resolution" options={['1K', '2K', '4K']} value={resolution} onChange={setResolution} />
+                  </Field>
+                )}
+              </FieldGroup>
+            </ControlsCard>
 
             {/* Right Panel - Output Preview & History */}
             <div className="xl:col-span-8 flex flex-col gap-4">
