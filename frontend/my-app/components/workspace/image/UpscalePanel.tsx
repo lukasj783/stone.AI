@@ -11,6 +11,8 @@ import {
   Wand2,
   Clock,
 } from 'lucide-react';
+import HandoffNotice from '@/components/workspace/HandoffNotice';
+import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
 type UpscaleFactor = '2x' | '4x';
 type OutputFormat = 'PNG' | 'JPG' | 'WEBP';
@@ -25,6 +27,18 @@ export default function UpscalePanel() {
   const [stylePreservation, setStylePreservation] = useState(true);
   const [jobState, setJobState] = useState<JobState>('idle');
   const [progress, setProgress] = useState(0);
+
+  // An image sent from another tool is shown as the source. (Upscaling itself is still simulated.)
+  const handoff = useHandoffImage();
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [appliedHandoff, setAppliedHandoff] = useState<File | null>(null);
+  if (handoff.file && handoff.file !== appliedHandoff) {
+    setAppliedHandoff(handoff.file);
+    setSourceUrl(handoff.previewUrl);
+    setHasImage(true);
+    setJobState('idle');
+    setProgress(0);
+  }
 
   const isProcessing = jobState === 'processing';
   const hasResult = jobState === 'done';
@@ -50,6 +64,7 @@ export default function UpscalePanel() {
 
   const startNew = () => {
     setHasImage(false);
+    setSourceUrl(null);
     setJobState('idle');
     setProgress(0);
   };
@@ -58,6 +73,7 @@ export default function UpscalePanel() {
         <div className="flex-1 min-w-0 space-y-6">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             <div className="xl:col-span-8 space-y-6">
+              <HandoffNotice handoff={handoff} />
               {!hasImage ? (
                 <div className="bg-zinc-900/40 border-2 border-dashed border-zinc-700 rounded-2xl p-12 min-h-105 flex flex-col items-center justify-center text-center space-y-4">
                   <div className="w-18 h-18 rounded-full bg-blue-500/10 flex items-center justify-center">
@@ -91,9 +107,9 @@ export default function UpscalePanel() {
                       <div className="px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">Before • 1024 x 1024</div>
                       <div className="aspect-square flex items-center justify-center relative">
                         <img
-                          src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80"
+                          src={sourceUrl ?? "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80"}
                           alt="Source image"
-                          className="w-full h-full object-cover opacity-90"
+                          className={sourceUrl ? 'w-full h-full object-contain' : 'w-full h-full object-cover opacity-90'}
                         />
                       </div>
                     </div>

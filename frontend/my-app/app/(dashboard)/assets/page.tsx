@@ -394,6 +394,7 @@ export default function AssetsPage() {
             aspect_ratio: a.aspect_ratio
           }))}
           selectedIndex={Math.max(0, assets.filter(a => a.type === 'image').findIndex(a => a.id === assets[previewIndex]?.id))}
+          showToolActions
           onNavigate={(newIndex: number) => {
             const imageAssets = assets.filter(a => a.type === 'image');
             if (imageAssets[newIndex]) {

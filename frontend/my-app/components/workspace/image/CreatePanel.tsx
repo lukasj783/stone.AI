@@ -1004,6 +1004,7 @@ export default function CreatePanel() {
         images={generatedImages}
         selectedIndex={previewIndex ?? 0}
         onNavigate={setPreviewIndex}
+        showToolActions
       />
     </>
   );

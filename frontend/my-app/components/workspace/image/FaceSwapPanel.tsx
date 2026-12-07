@@ -3,6 +3,8 @@ import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
 import { Upload, Loader, Download, Maximize2, Settings, UserCircle, Info, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import HandoffNotice from '@/components/workspace/HandoffNotice';
+import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
 export default function FaceSwapPanel() {
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -10,6 +12,15 @@ export default function FaceSwapPanel() {
 
   const [targetFile, setTargetFile] = useState<File | null>(null);
   const [targetPreview, setTargetPreview] = useState<string | null>(null);
+
+  // An image sent from another tool becomes the target (the picture the face goes onto).
+  const handoff = useHandoffImage();
+  const [appliedHandoff, setAppliedHandoff] = useState<File | null>(null);
+  if (handoff.file && handoff.file !== appliedHandoff) {
+    setAppliedHandoff(handoff.file);
+    setTargetFile(handoff.file);
+    setTargetPreview(handoff.previewUrl);
+  }
 
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -100,6 +111,8 @@ export default function FaceSwapPanel() {
               <span className="text-sm text-emerald-300 font-medium">FLUX.2 Klein 9B</span>
             </button>
           </div>
+
+          <HandoffNotice handoff={handoff} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-4">
             {/* Left Column - Inputs & Settings */}

@@ -1000,6 +1000,7 @@ export default function ChatToEditPage() {
             images={previewImages}
             selectedIndex={previewIndex}
             onNavigate={(index) => setPreviewIndex(index)}
+            showToolActions
           />
         </div>
       </div>

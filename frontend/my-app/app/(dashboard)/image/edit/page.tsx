@@ -1,5 +1,6 @@
 "use client";
-import React, { useRef, useState } from 'react';
+import React, { Suspense, useRef, useState } from 'react';
+import EditHandoff from '@/components/image-editor/EditHandoff';
 import EditToolbar from '@/components/image-editor/EditToolbar';
 import WorkspaceDropzone from '@/components/image-editor/WorkspaceDropzone';
 import InpaintPanel from '@/components/image-editor/InpaintPanel';
@@ -366,6 +367,10 @@ export default function EditPage() {
 
   return (
     <div className="-mt-4 md:-mt-8 -mx-4 md:-mx-8 flex flex-col h-[calc(100vh-64px)] w-[calc(100%+2rem)] md:w-[calc(100%+4rem)] overflow-hidden z-10 relative">
+      {/* Loads an image sent here from another tool (?image=...) */}
+      <Suspense fallback={null}>
+        <EditHandoff onImage={handleImageUpload} />
+      </Suspense>
       <EditToolbar 
         activeMode={activeMode} 
         setActiveMode={setActiveMode} 

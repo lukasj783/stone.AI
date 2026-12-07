@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { generateMultipleAngle } from '@/lib/api/image-generation';
+import HandoffNotice from '@/components/workspace/HandoffNotice';
+import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
 const ThreeScene = dynamic(() => import('./ThreeScene'), { ssr: false });
 
@@ -30,6 +32,15 @@ export default function MultipleAnglePanel() {
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // An image sent from another tool becomes the reference image.
+  const handoff = useHandoffImage();
+  const [appliedHandoff, setAppliedHandoff] = useState<File | null>(null);
+  if (handoff.file && handoff.file !== appliedHandoff) {
+    setAppliedHandoff(handoff.file);
+    setUploadedFile(handoff.file);
+    setUploadedImage(handoff.previewUrl);
+  }
 
   const handleGenerate = async () => {
     if (!uploadedFile) {
@@ -87,6 +98,8 @@ export default function MultipleAnglePanel() {
               <Camera className="text-purple-400" size={18} />
               <h2 className="text-sm font-bold text-white uppercase tracking-wider">Multi-Angle Generator</h2>
             </div>
+
+            <HandoffNotice handoff={handoff} />
 
             {/* Upload Box */}
             <div 
