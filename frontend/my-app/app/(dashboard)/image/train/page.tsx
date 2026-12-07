@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from 'react';
+import { useState } from 'react';
 import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
   Upload,
@@ -16,9 +16,6 @@ import {
   Clock
 } from 'lucide-react';
 import { motion } from 'framer-motion';
-
-// Mock cn if it doesn't exist or just use template literals
-const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(' ');
 
 const modelTypes = [
   { 

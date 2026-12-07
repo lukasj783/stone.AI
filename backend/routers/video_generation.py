@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, UploadFile, File, BackgroundTasks, Form
 
@@ -44,28 +45,42 @@ from services.wavespeed_service import (
 router = APIRouter(prefix="/api/video", tags=["Video Generation"])
 
 
+def _rows(result: Any) -> list[dict[str, Any]]:
+    """A query result's rows as dicts; no rows when the response carries none."""
+    data = getattr(result, "data", None)
+    if not isinstance(data, list):
+        return []
+    return [row for row in data if isinstance(row, dict)]
+
+
+def _one(result: Any) -> dict[str, Any] | None:
+    """The row from a ``single()`` query, or None when it carries no row."""
+    data = getattr(result, "data", None)
+    return data if isinstance(data, dict) else None
+
+
 def _shot_list_response(project_id: str) -> ShotListResponse:
     supabase = get_supabase_client()
     if not supabase:
         raise RuntimeError("Supabase client not configured")
-    shots = supabase.table("shots").select(
+    shots = _rows(supabase.table("shots").select(
         "id, scene_id, shot_number, description, camera_angle, camera_motion, sort_order, duration_seconds"
-    ).eq("project_id", project_id).order("scene_id").order("sort_order").execute().data or []
+    ).eq("project_id", project_id).order("scene_id").order("sort_order").execute())
     target_seconds = load_project_runtime(supabase, project_id).target_seconds
     if not shots:
         return ShotListResponse(project_id=project_id, shots=[], target_seconds=target_seconds)
 
     scene_ids = list({shot["scene_id"] for shot in shots if shot.get("scene_id")})
-    scenes = supabase.table("scenes").select("id, slugline_raw, sort_order").in_("id", scene_ids).execute().data or []
+    scenes = _rows(supabase.table("scenes").select("id, slugline_raw, sort_order").in_("id", scene_ids).execute())
     scene_by_id = {scene["id"]: scene for scene in scenes}
     shot_ids = [shot["id"] for shot in shots]
-    links = supabase.table("asset_links").select("target_id, asset_id, role, created_at").eq(
+    links = _rows(supabase.table("asset_links").select("target_id, asset_id, role, created_at").eq(
         "project_id", project_id
-    ).eq("target_type", "shot").in_("target_id", shot_ids).in_("role", ["storyboard", "video"]).execute().data or []
+    ).eq("target_type", "shot").in_("target_id", shot_ids).in_("role", ["storyboard", "video"]).execute())
     asset_ids = list({link["asset_id"] for link in links if link.get("asset_id")})
-    assets = supabase.table("assets").select("id, url, duration_seconds").in_("id", asset_ids).execute().data or [] if asset_ids else []
+    assets = _rows(supabase.table("assets").select("id, url, duration_seconds").in_("id", asset_ids).execute()) if asset_ids else []
     asset_by_id = {asset["id"]: asset for asset in assets}
-    assets_by_shot: dict[str, dict[str, dict[str, object]]] = {}
+    assets_by_shot: dict[str, dict[str, dict[str, Any]]] = {}
     for link in links:
         target_id = link.get("target_id")
         role = link.get("role")
@@ -77,10 +92,10 @@ def _shot_list_response(project_id: str) -> ShotListResponse:
         if not existing or str(link.get("created_at") or "") > str(existing.get("created_at") or ""):
             role_assets[role] = {**asset, "created_at": link.get("created_at")}
 
-    jobs = supabase.table("generation_jobs").select(
+    jobs = _rows(supabase.table("generation_jobs").select(
         "id, shot_id, batch_id, status, error_message, created_at"
-    ).eq("project_id", project_id).eq("kind", "video").in_("shot_id", shot_ids).order("created_at", desc=True).execute().data or []
-    latest_job_by_shot: dict[str, dict[str, object]] = {}
+    ).eq("project_id", project_id).eq("kind", "video").in_("shot_id", shot_ids).order("created_at", desc=True).execute())
+    latest_job_by_shot: dict[str, dict[str, Any]] = {}
     for job in jobs:
         shot_id = job.get("shot_id")
         if isinstance(shot_id, str) and shot_id not in latest_job_by_shot:
@@ -140,44 +155,44 @@ def add_shot_video_to_timeline(payload: AddShotVideoToTimelineRequest) -> AddSho
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase client not configured")
     try:
-        asset = supabase.table("assets").select("id, duration_seconds, type").eq("id", payload.asset_id).eq(
+        asset = _one(supabase.table("assets").select("id, duration_seconds, type").eq("id", payload.asset_id).eq(
             "project_id", payload.project_id
-        ).single().execute().data
+        ).single().execute())
         if not asset or asset.get("type") != "video":
             raise ValueError("The selected asset is not a video in this project")
-        link = supabase.table("asset_links").select("id").eq("project_id", payload.project_id).eq(
+        link = _rows(supabase.table("asset_links").select("id").eq("project_id", payload.project_id).eq(
             "asset_id", payload.asset_id
-        ).eq("target_type", "shot").eq("target_id", payload.shot_id).eq("role", "video").execute().data or []
+        ).eq("target_type", "shot").eq("target_id", payload.shot_id).eq("role", "video").execute())
         if not link:
             raise ValueError("The selected video is not linked to this shot")
-        existing = supabase.table("timeline_items").select("id, track_id, start_time").eq(
+        existing = _rows(supabase.table("timeline_items").select("id, track_id, start_time").eq(
             "project_id", payload.project_id
-        ).eq("asset_id", payload.asset_id).execute().data or []
+        ).eq("asset_id", payload.asset_id).execute())
         if existing:
             item = existing[0]
             return AddShotVideoToTimelineResponse(
                 timeline_item_id=item["id"], track_id=item["track_id"], start_time=float(item["start_time"]), created=False,
             )
-        track = supabase.table("timeline_tracks").select("id").eq("project_id", payload.project_id).eq(
+        track = _rows(supabase.table("timeline_tracks").select("id").eq("project_id", payload.project_id).eq(
             "type", "video"
-        ).order("sort_order").limit(1).execute().data or []
+        ).order("sort_order").limit(1).execute())
         if track:
             track_id = track[0]["id"]
         else:
-            track_result = supabase.table("timeline_tracks").insert({
+            track_result = _rows(supabase.table("timeline_tracks").insert({
                 "project_id": payload.project_id, "type": "video", "label": "Shot Videos", "sort_order": 0,
-            }).execute().data
+            }).execute())
             if not track_result:
                 raise RuntimeError("Failed to create the video timeline track")
             track_id = track_result[0]["id"]
-        items = supabase.table("timeline_items").select("start_time, duration").eq("track_id", track_id).execute().data or []
+        items = _rows(supabase.table("timeline_items").select("start_time, duration").eq("track_id", track_id).execute())
         start_time = max((float(item.get("start_time") or 0) + float(item.get("duration") or 0) for item in items), default=0.0)
         duration = float(asset.get("duration_seconds") or 5)
-        insert_result = supabase.table("timeline_items").insert({
+        insert_result = _rows(supabase.table("timeline_items").insert({
             "project_id": payload.project_id, "track_id": track_id, "asset_id": payload.asset_id,
             "start_time": start_time, "duration": duration,
             "metadata": {"shot_id": payload.shot_id, "source": "shot_list"},
-        }).execute().data
+        }).execute())
         if not insert_result:
             raise RuntimeError("Failed to add shot video to the timeline")
         return AddShotVideoToTimelineResponse(
@@ -193,31 +208,31 @@ def _batch_response(project_id: str, batch_id: str) -> ShotVideoBatchResponse:
     supabase = get_supabase_client()
     if not supabase:
         raise RuntimeError("Supabase client not configured")
-    batch = supabase.table("video_generation_batches").select("*").eq("id", batch_id).eq(
+    batch = _one(supabase.table("video_generation_batches").select("*").eq("id", batch_id).eq(
         "project_id", project_id
-    ).single().execute().data
+    ).single().execute())
     if not batch:
         raise ValueError("Shot video batch was not found in this project")
 
-    jobs = supabase.table("generation_jobs").select(
+    jobs = _rows(supabase.table("generation_jobs").select(
         "id, shot_id, status, error_message"
-    ).eq("batch_id", batch_id).order("created_at").execute().data or []
+    ).eq("batch_id", batch_id).order("created_at").execute())
     shot_ids = [job["shot_id"] for job in jobs if job.get("shot_id")]
     shot_numbers: dict[str, int | None] = {}
     if shot_ids:
-        shots = supabase.table("shots").select("id, shot_number").in_("id", shot_ids).execute().data or []
+        shots = _rows(supabase.table("shots").select("id, shot_number").in_("id", shot_ids).execute())
         shot_numbers = {shot["id"]: shot.get("shot_number") for shot in shots}
 
     job_ids = [job["id"] for job in jobs]
     output_asset_ids: dict[str, str] = {}
     if job_ids:
-        outputs = supabase.table("generation_outputs").select("generation_job_id, asset_id").in_(
+        outputs = _rows(supabase.table("generation_outputs").select("generation_job_id, asset_id").in_(
             "generation_job_id", job_ids
-        ).execute().data or []
+        ).execute())
         output_asset_ids = {output["generation_job_id"]: output["asset_id"] for output in outputs}
     asset_urls: dict[str, str] = {}
     if output_asset_ids:
-        assets = supabase.table("assets").select("id, url").in_("id", list(output_asset_ids.values())).execute().data or []
+        assets = _rows(supabase.table("assets").select("id, url").in_("id", list(output_asset_ids.values())).execute())
         asset_urls = {asset["id"]: asset["url"] for asset in assets}
 
     return ShotVideoBatchResponse(
@@ -263,23 +278,23 @@ def start_shot_video_batch(payload: StartShotVideoBatchRequest) -> ShotVideoBatc
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase client not configured")
     try:
-        active = supabase.table("video_generation_batches").select("id").eq(
+        active = _rows(supabase.table("video_generation_batches").select("id").eq(
             "project_id", payload.project_id
-        ).in_("status", ["queued", "running"]).execute().data or []
+        ).in_("status", ["queued", "running"]).execute())
         if active:
             raise HTTPException(status_code=409, detail="A shot video batch is already active for this project")
 
-        shots = supabase.table("shots").select(
+        shots = _rows(supabase.table("shots").select(
             "id, shot_number, prompt, camera_motion, duration_seconds"
-        ).eq("project_id", payload.project_id).eq("status", "complete").order("scene_id").order("sort_order").execute().data or []
+        ).eq("project_id", payload.project_id).eq("status", "complete").order("scene_id").order("sort_order").execute())
         if not shots:
             raise ValueError("No completed storyboard shots are available for this project")
         shot_ids = [shot["id"] for shot in shots]
-        links = supabase.table("asset_links").select("target_id, asset_id").eq(
+        links = _rows(supabase.table("asset_links").select("target_id, asset_id").eq(
             "project_id", payload.project_id
-        ).eq("target_type", "shot").eq("role", "storyboard").in_("target_id", shot_ids).execute().data or []
+        ).eq("target_type", "shot").eq("role", "storyboard").in_("target_id", shot_ids).execute())
         asset_ids = [link["asset_id"] for link in links]
-        assets = supabase.table("assets").select("id, url").in_("id", asset_ids).execute().data or [] if asset_ids else []
+        assets = _rows(supabase.table("assets").select("id, url").in_("id", asset_ids).execute()) if asset_ids else []
         image_by_asset = {asset["id"]: asset["url"] for asset in assets}
         image_by_shot = {
             link["target_id"]: image_by_asset.get(link["asset_id"])
@@ -292,17 +307,17 @@ def start_shot_video_batch(payload: StartShotVideoBatchRequest) -> ShotVideoBatc
 
         settings = payload.model_dump()
         settings.pop("project_id")
-        batch_result = supabase.table("video_generation_batches").insert({
+        batch_rows = _rows(supabase.table("video_generation_batches").insert({
             "project_id": payload.project_id,
             "model": "bytedance/seedance-2.0/image-to-video",
             "settings": settings,
             "status": "queued",
             "total_jobs": len(eligible_shots),
-        }).execute()
-        if not batch_result.data:
+        }).execute())
+        if not batch_rows:
             raise RuntimeError("Failed to create shot video batch")
-        batch_id = batch_result.data[0]["id"]
-        jobs_result = supabase.table("generation_jobs").insert([
+        batch_id = batch_rows[0]["id"]
+        jobs = _rows(supabase.table("generation_jobs").insert([
             {
                 "project_id": payload.project_id,
                 "shot_id": shot["id"],
@@ -318,8 +333,7 @@ def start_shot_video_batch(payload: StartShotVideoBatchRequest) -> ShotVideoBatc
                 "status": "queued",
             }
             for shot in eligible_shots
-        ]).execute()
-        jobs = jobs_result.data or []
+        ]).execute())
         if len(jobs) != len(eligible_shots):
             raise RuntimeError("Failed to create all shot video jobs")
         for job in jobs:
@@ -350,9 +364,9 @@ def retry_failed_shot_videos(batch_id: str, payload: RetryFailedShotVideosReques
         raise HTTPException(status_code=500, detail="Supabase client not configured")
     try:
         _batch_response(payload.project_id, batch_id)
-        failed_jobs = supabase.table("generation_jobs").select("id").eq("batch_id", batch_id).eq(
+        failed_jobs = _rows(supabase.table("generation_jobs").select("id").eq("batch_id", batch_id).eq(
             "status", "failed"
-        ).execute().data or []
+        ).execute())
         if not failed_jobs:
             raise ValueError("This batch has no failed shot videos to retry")
         failed_ids = [job["id"] for job in failed_jobs]
