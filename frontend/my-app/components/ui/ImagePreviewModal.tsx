@@ -2,8 +2,17 @@
 
 import React, { useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, ChevronLeft, ChevronRight, Download, Share2 } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Download, Share2, PenLine, Maximize2, ScanFace, Rotate3d, type LucideIcon } from "lucide-react";
+import { HANDOFF_TOOLS, withImage } from "@/lib/workspace/handoff";
+
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  "/image/edit": PenLine,
+  "/image/upscale": Maximize2,
+  "/image/face-swap": ScanFace,
+  "/image/multiple-angle": Rotate3d,
+};
 
 // Matches the structure we'll use in the main page
 export interface ImagePreview {
@@ -22,6 +31,8 @@ interface ImagePreviewModalProps {
   images: ImagePreview[];
   selectedIndex: number;
   onNavigate: (index: number) => void;
+  /** Show buttons that open the image in Edit, Upscale, Face Swap or Multiple Angle. */
+  showToolActions?: boolean;
 }
 
 export default function ImagePreviewModal({
@@ -30,6 +41,7 @@ export default function ImagePreviewModal({
   images,
   selectedIndex,
   onNavigate,
+  showToolActions = false,
 }: ImagePreviewModalProps) {
   const currentImage = images[selectedIndex];
 
@@ -155,6 +167,30 @@ export default function ImagePreviewModal({
                     </p>
                   </div>
                 </div>
+
+                {showToolActions && (
+                  <div className="pt-6 border-t border-zinc-800">
+                    <h3 className="text-xs font-medium text-zinc-500 uppercase tracking-wider mb-3">
+                      Use this image in
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      {HANDOFF_TOOLS.map((tool) => {
+                        const Icon = TOOL_ICONS[tool.href];
+                        return (
+                          <Link
+                            key={tool.href}
+                            href={withImage(tool.href, currentImage.url)}
+                            onClick={onClose}
+                            className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+                          >
+                            {Icon && <Icon size={16} aria-hidden className="text-zinc-400" />}
+                            {tool.label}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="pt-6 border-t border-zinc-800 flex gap-3">
                   <button type="button" className="flex-1 flex items-center justify-center gap-2 bg-white text-black py-2.5 px-4 rounded-lg font-medium hover:bg-zinc-200 transition-colors">

@@ -1,7 +1,6 @@
 "use client";
 
-import React from 'react';
-import { 
+import {
   Lightbulb, List, FileText, Clapperboard, 
   Users, MountainSnow, Box, LayoutGrid, 
   ListVideo, Mic2, Music, Sparkles, 
