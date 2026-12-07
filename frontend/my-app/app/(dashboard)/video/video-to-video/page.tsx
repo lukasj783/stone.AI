@@ -4,20 +4,28 @@ import {
   Video,
   Image as LucideImage,
   Layers,
-  ChevronDown,
   PlayCircle,
   Volume2,
   Search,
   Calendar,
   Star,
-  Settings,
-  Sparkles,
-  Check,
+  Loader,
 } from 'lucide-react';
 import Image from 'next/image';
 import VideoTrimmerModal from '@/components/ui/VideoTrimmerModal';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { asDisplayError, readApiError } from '@/lib/api/errors';
+import { cn } from '@/lib/utils';
+import {
+  ControlsCard,
+  FIELD_BOX,
+  Field,
+  FieldGroup,
+  RunButton,
+  Segmented,
+  SliderField,
+} from '@/components/workspace/ControlsForm';
+import VideoModelPicker from '@/components/workspace/video/VideoModelPicker';
 
 const checkVideoDuration = (file: File): Promise<number> => {
   return new Promise((resolve, reject) => {
@@ -32,11 +40,60 @@ const checkVideoDuration = (file: File): Promise<number> => {
   });
 };
 
+/** Classes for an upload tile: dashed while empty, a framed preview once filled. */
+const mediaTile = (filled: boolean, aspect: string) =>
+  cn(
+    FIELD_BOX,
+    'group relative flex w-full cursor-pointer flex-col items-center justify-center overflow-hidden text-center',
+    aspect,
+    !filled && 'border-dashed border-zinc-700 hover:border-zinc-500'
+  );
+
+function EmptyTile({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
+  return (
+    <span className="flex flex-col items-center gap-1 p-2 text-zinc-500 transition-colors group-hover:text-zinc-300">
+      {icon}
+      <span className="text-xs font-medium text-zinc-300">{title}</span>
+      {hint && <span className="text-[10px] text-zinc-500">{hint}</span>}
+    </span>
+  );
+}
+
+function ChangeHint({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="pointer-events-none absolute top-1.5 right-1.5 rounded-md bg-black/70 px-2 py-1 text-[10px] font-bold text-white opacity-0 transition-opacity group-hover:opacity-100">
+      {children}
+    </span>
+  );
+}
+
+function AudioField({ label, file, onChange }: { label: string; file: File | null; onChange: (file: File | null) => void }) {
+  return (
+    <Field label={label}>
+      <label className={cn(mediaTile(!!file, ''), 'min-h-14 gap-1 px-2 py-2')}>
+        <input type="file" accept="audio/mp3,audio/wav,audio/mpeg" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
+        {file ? (
+          <span className="w-full" onClick={(e) => e.preventDefault()}>
+            <audio controls src={URL.createObjectURL(file)} className="h-8 w-full" />
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 group-hover:text-zinc-200">
+            <Volume2 size={14} aria-hidden />
+            Upload audio
+          </span>
+        )}
+      </label>
+    </Field>
+  );
+}
+
 export default function VideoToVideoPage() {
   const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
   const [selectedModel, setSelectedModel] = useState('kwaivgi/kling-v3.0-std/motion-control');
-  const [isModelSelectorExpanded, setIsModelSelectorExpanded] = useState(false);
-  const [activeFeatureTab, setActiveFeatureTab] = useState('Motion Transfer');
+  const [activeFeatureTab, setActiveFeatureTab] = useState<'Motion Transfer' | 'Lip Sync'>('Motion Transfer');
+  // Shown in the form but not sent yet: neither endpoint takes these.
+  const [styleStrength, setStyleStrength] = useState(70);
+  const [preserveContent, setPreserveContent] = useState(30);
   const [prompt, setPrompt] = useState("");
   const [sourceImage, setSourceImage] = useState<File | null>(null);
   const [referenceVideo, setReferenceVideo] = useState<File | null>(null);
@@ -205,341 +262,160 @@ export default function VideoToVideoPage() {
     }
   ];
 
-  const visibleModels = activeFeatureTab === 'Motion Transfer' 
-    ? models.filter(m => m.type === 'motion-transfer')
-    : models.filter(m => m.type === 'lip-sync');
+  const modelsForTab = (tab: typeof activeFeatureTab) =>
+    models.filter((m) => m.type === (tab === 'Motion Transfer' ? 'motion-transfer' : 'lip-sync'));
+  const visibleModels = modelsForTab(activeFeatureTab);
+
+  // Switching mode also switches to a model of that mode, so the picker never shows one from the other list.
+  const changeFeatureTab = (tab: typeof activeFeatureTab) => {
+    setActiveFeatureTab(tab);
+    const next = modelsForTab(tab);
+    if (!next.some((m) => m.id === selectedModel)) setSelectedModel(next[0].id);
+  };
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full relative">
-        {/* --- Main Content Area --- */}
-        <div className="w-full lg:w-100 shrink-0 flex flex-col gap-4">
-          
-          {/* Feature Tabs: Motion Transfer / Lip Sync */}
-          <div className="bg-zinc-900/50 p-1 rounded-xl flex items-center gap-1 border border-zinc-800">
-            <button
-              onClick={() => setActiveFeatureTab('Motion Transfer')}
-              className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg transition-all ${
-                activeFeatureTab === 'Motion Transfer'
-                  ? 'bg-zinc-800 text-white shadow-sm'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              Motion Transfer
-            </button>
-            <button
-              onClick={() => setActiveFeatureTab('Lip Sync')}
-              className={`flex-1 py-2 px-3 text-xs font-bold rounded-lg transition-all ${
-                activeFeatureTab === 'Lip Sync'
-                  ? 'bg-zinc-800 text-white shadow-sm'
-                  : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              Lip Sync
-            </button>
-          </div>
+        {/* Left: every input in one container, Generate pinned in its footer */}
+        <ControlsCard
+          className="w-full lg:w-96 shrink-0"
+          footer={
+            <>
+              <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-lg" />
+              <RunButton
+                onClick={handleGenerate}
+                disabled={!isReadyToGenerate || isGenerating}
+                ready={!!isReadyToGenerate && !isGenerating}
+                className="bg-white text-black shadow-lg shadow-white/10 hover:bg-zinc-200"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader size={16} className="animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  'Generate New Styles'
+                )}
+              </RunButton>
+            </>
+          }
+        >
+          <Field label="Mode" id="v2v-mode">
+            <Segmented
+              labelledBy="v2v-mode"
+              options={['Motion Transfer', 'Lip Sync']}
+              value={activeFeatureTab}
+              onChange={changeFeatureTab}
+            />
+          </Field>
 
-          {/* Model Selector - Collapsible */}
-          <div className="space-y-2">
-            {/* Collapsed Header */}
-            <button 
-              onClick={() => setIsModelSelectorExpanded(!isModelSelectorExpanded)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 flex items-center justify-between hover:bg-zinc-850 transition-colors group"
-            >
-              <div className="flex items-center gap-3">
-                <Sparkles size={14} className="text-zinc-400 group-hover:text-zinc-300" />
-                <div className="flex flex-col items-start gap-1">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">Model</span>
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${models.find(m => m.id === selectedModel)?.color || 'bg-emerald-500'} ${!isModelSelectorExpanded ? 'animate-pulse' : ''}`} />
-                    <span className="font-bold text-white text-sm">{models.find(m => m.id === selectedModel)?.name}</span>
-                    {models.find(m => m.id === selectedModel)?.tag && (
-                      <span className={`${models.find(m => m.id === selectedModel)?.tagColor} text-[7px] font-black px-1.5 py-0.5 rounded text-white tracking-widest`}>
-                        {models.find(m => m.id === selectedModel)?.tag}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <ChevronDown size={16} className={`text-zinc-500 transition-transform ${isModelSelectorExpanded ? 'rotate-180' : ''}`} />
-            </button>
-            
-            {/* Expandable Grid */}
-            <div className={`grid transition-all duration-300 ease-in-out ${isModelSelectorExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-              <div className="overflow-hidden">
-                <div className="grid grid-cols-2 gap-2 pt-2 max-h-96 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-zinc-700 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-zinc-600">
-                  {visibleModels.map((model) => (
-                    <button
-                      key={model.id}
-                      onClick={() => {
-                        setSelectedModel(model.id);
-                        setIsModelSelectorExpanded(false);
-                      }}
-                      className={`relative p-3 rounded-xl transition-all text-left group ${
-                        selectedModel === model.id
-                          ? 'bg-zinc-800 border-2 border-zinc-700 ring-2 ring-blue-500/20'
-                          : 'bg-zinc-900 border-2 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-850'
-                      }`}
-                    >
-                      {/* Selection Indicator */}
-                      {selectedModel === model.id && (
-                        <div className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center shadow-lg shadow-blue-500/50">
-                          <Check size={12} className="text-white" strokeWidth={3} />
-                        </div>
-                      )}
-                      
-                      {/* Model Color Indicator */}
-                      <div className={`absolute top-3 left-3 w-2 h-2 rounded-full ${model.color} ${selectedModel === model.id ? 'animate-pulse' : ''}`} />
-                      
-                      {/* Content */}
-                      <div className="pl-4 space-y-1.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`font-bold text-xs ${selectedModel === model.id ? 'text-white' : 'text-zinc-300'}`}>
-                            {model.name}
-                          </span>
-                          {model.tag && (
-                            <span className={`${model.tagColor} text-[7px] font-black px-1 py-0.5 rounded text-white tracking-widest`}>
-                              {model.tag}
-                            </span>
-                          )}
-                        </div>
-                        
-                        <p className="text-[10px] text-zinc-500 leading-snug line-clamp-2">
-                          {model.description}
-                        </p>
-                        
-                        {/* Features */}
-                        {model.hasAudio && (
-                          <div className="flex items-center gap-1 mt-2">
-                            <div className="flex items-center gap-1 bg-zinc-950 px-1.5 py-0.5 rounded border border-zinc-800">
-                              <Volume2 size={8} className="text-blue-400" />
-                              <span className="text-[8px] text-zinc-400 font-bold uppercase tracking-tight">Audio</span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
+          <VideoModelPicker models={visibleModels} value={selectedModel} onChange={setSelectedModel} />
 
-          <div className="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-4">
-              <div className="space-y-1 mb-2">
-                 <p className="text-sm font-bold text-white">Generate with Prompt (Optional)</p>
-                 <div className="relative">
-                   <textarea
-                     value={prompt}
-                     onChange={(e) => setPrompt(e.target.value)}
-                     placeholder="A beautiful cinematic motion..."
-                     className="w-full h-20 bg-zinc-950/50 border border-zinc-800 rounded-xl p-3 text-sm text-zinc-300 focus:outline-none focus:border-zinc-600 resize-none transition-colors"
-                   />
-                 </div>
-              </div>
+          <Field label="Prompt (optional)" htmlFor="v2v-prompt">
+            <textarea
+              id="v2v-prompt"
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="A beautiful cinematic motion..."
+              className={cn(FIELD_BOX, 'block w-full resize-none px-3 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
+            />
+          </Field>
 
-              {activeFeatureTab === 'Motion Transfer' && (
-                <div className="flex flex-col gap-4">
-                  {untrimmedVideo && (
-                    <VideoTrimmerModal
-                      file={untrimmedVideo}
-                      maxDuration={getMaxDuration()}
-                      minDuration={getMinDuration()}
-                      onClose={() => setUntrimmedVideo(null)}
-                      onTrim={(trimmedFile) => {
-                        setReferenceVideo(trimmedFile);
-                        setUntrimmedVideo(null);
-                      }}
-                    />
-                  )}
-                  <div className="flex gap-4">
-                    <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl flex flex-col items-center justify-center text-center hover:border-zinc-700 transition-all cursor-pointer group relative overflow-hidden aspect-4/3">
-                      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setSourceImage(e.target.files?.[0] || null)} />
-                      {sourceImage ? (
-                        <>
-                          <Image src={URL.createObjectURL(sourceImage)} alt="Source" fill className="object-cover" unoptimized />
-                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
-                            <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 rounded-lg backdrop-blur-md">Change Image</span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-col items-center gap-4 p-6 w-full h-full justify-center">
-                          <div className="w-12 h-12 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-750 transition-all">
-                              <LucideImage size={24} />
-                          </div>
-                          <div className="space-y-1">
-                              <p className="text-sm font-bold text-white truncate max-w-37.5">Upload Source Image</p>
-                              <p className="text-xs text-zinc-500 uppercase font-bold tracking-widest leading-relaxed">JPG, PNG, WEBP</p>
-                          </div>
-                        </div>
-                      )}
-                  </label>
-                  <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl flex flex-col items-center justify-center text-center hover:border-zinc-700 transition-all cursor-pointer group relative overflow-hidden aspect-4/3">
-                      <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => setUntrimmedVideo(e.target.files?.[0] || null)} />
-                      {referenceVideo ? (
-                        <>
-                          <video src={URL.createObjectURL(referenceVideo)} className="w-full h-full object-cover" autoPlay muted loop playsInline />
-                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
-                            <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 rounded-lg backdrop-blur-md">Change Video</span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-col items-center gap-4 p-6 w-full h-full justify-center">
-                          <div className="w-12 h-12 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-750 transition-all">
-                              <Video size={24} />
-                          </div>
-                          <div className="space-y-1">
-                              <p className="text-sm font-bold text-white truncate max-w-37.5">Upload Reference Video</p>
-                              <p className="text-xs text-zinc-500 uppercase font-bold tracking-widest leading-relaxed">MAX 60S, 500MB</p>
-                          </div>
-                        </div>
-                      )}
-                  </label>
-                </div>
-              </div>
+          {activeFeatureTab === 'Motion Transfer' && (
+            <>
+              {untrimmedVideo && (
+                <VideoTrimmerModal
+                  file={untrimmedVideo}
+                  maxDuration={getMaxDuration()}
+                  minDuration={getMinDuration()}
+                  onClose={() => setUntrimmedVideo(null)}
+                  onTrim={(trimmedFile) => {
+                    setReferenceVideo(trimmedFile);
+                    setUntrimmedVideo(null);
+                  }}
+                />
               )}
-
-              {activeFeatureTab === 'Lip Sync' && (
-                <div className="flex flex-col gap-4">
-                  {selectedModel.includes('video') ? (
-                    <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl flex flex-col items-center justify-center text-center hover:border-zinc-700 transition-all cursor-pointer group relative overflow-hidden aspect-video">
-                        <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => setReferenceVideo(e.target.files?.[0] || null)} />
-                        {referenceVideo ? (
-                          <>
-                            <video src={URL.createObjectURL(referenceVideo)} className="w-full h-full object-contain bg-black" autoPlay muted loop playsInline controls />
-                            <div className="absolute top-2 right-2 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm rounded-lg overflow-hidden">
-                              <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 hover:bg-white/20 transition-colors pointer-events-none">Change Video</span>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="flex flex-col items-center gap-4 p-6 w-full h-full justify-center">
-                            <div className="w-12 h-12 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-750 transition-all">
-                                <Video size={24} />
-                            </div>
-                            <div className="space-y-1">
-                                <p className="text-sm font-bold text-white truncate max-w-37.5">Upload Reference Video</p>
-                            </div>
-                          </div>
-                        )}
-                    </label>
-                  ) : (
-                    <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl flex flex-col items-center justify-center text-center hover:border-zinc-700 transition-all cursor-pointer group relative overflow-hidden aspect-video">
-                        <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setSourceImage(e.target.files?.[0] || null)} />
-                        {sourceImage ? (
-                          <>
-                            <Image src={URL.createObjectURL(sourceImage)} alt="Source Image Preview for Lipsync" fill className="object-contain bg-black" unoptimized />
-                            <div className="absolute top-2 right-2 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm rounded-lg overflow-hidden">
-                              <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 hover:bg-white/20 transition-colors pointer-events-none">Change Image</span>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="flex flex-col items-center gap-4 p-6 w-full h-full justify-center">
-                            <div className="w-12 h-12 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-500 group-hover:text-zinc-300 group-hover:bg-zinc-750 transition-all">
-                                <LucideImage size={24} />
-                            </div>
-                            <div className="space-y-1">
-                                <p className="text-sm font-bold text-white truncate max-w-37.5">Upload Avatar/Source Image</p>
-                            </div>
-                          </div>
-                        )}
-                    </label>
-                  )}
-
-                  <div className="flex gap-4">
-                    {selectedModel.includes('multi') ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Source image">
+                  <label className={mediaTile(!!sourceImage, 'aspect-4/3')}>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setSourceImage(e.target.files?.[0] || null)} />
+                    {sourceImage ? (
                       <>
-                        <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl p-4 flex flex-col items-center cursor-pointer hover:border-zinc-700 transition-all">
-                          <input type="file" accept="audio/mp3,audio/wav,audio/mpeg" className="hidden" onChange={(e) => setLeftAudio(e.target.files?.[0] || null)} />
-                          <Volume2 size={24} className="text-zinc-500 mb-2" />
-                          <p className="text-sm font-bold text-white">Left Audio</p>
-                          {leftAudio ? (
-                            <div className="mt-2 w-full px-4" onClick={(e) => e.preventDefault()}>
-                              <audio controls src={URL.createObjectURL(leftAudio)} className="w-full h-8" />
-                            </div>
-                          ) : (
-                            <p className="text-xs text-zinc-500 mt-1">Upload left side audio</p>
-                          )}
-                        </label>
-                        <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl p-4 flex flex-col items-center cursor-pointer hover:border-zinc-700 transition-all">
-                          <input type="file" accept="audio/mp3,audio/wav,audio/mpeg" className="hidden" onChange={(e) => setRightAudio(e.target.files?.[0] || null)} />
-                          <Volume2 size={24} className="text-zinc-500 mb-2" />
-                          <p className="text-sm font-bold text-white">Right Audio</p>
-                          {rightAudio ? (
-                            <div className="mt-2 w-full px-4" onClick={(e) => e.preventDefault()}>
-                              <audio controls src={URL.createObjectURL(rightAudio)} className="w-full h-8" />
-                            </div>
-                          ) : (
-                            <p className="text-xs text-zinc-500 mt-1">Upload right side audio</p>
-                          )}
-                        </label>
+                        <Image src={URL.createObjectURL(sourceImage)} alt="Source" fill className="object-cover" unoptimized />
+                        <ChangeHint>Change image</ChangeHint>
                       </>
                     ) : (
-                      <label className="flex-1 border-2 border-dashed border-zinc-800 rounded-xl p-4 flex flex-col items-center cursor-pointer hover:border-zinc-700 transition-all">
-                        <input type="file" accept="audio/mp3,audio/wav,audio/mpeg" className="hidden" onChange={(e) => setAudio(e.target.files?.[0] || null)} />
-                        <Volume2 size={24} className="text-zinc-500 mb-2" />
-                        <p className="text-sm font-bold text-white">Audio File</p>
-                        {audio ? (
-                          <div className="mt-2 w-full px-4" onClick={(e) => e.preventDefault()}>
-                            <audio controls src={URL.createObjectURL(audio)} className="w-full h-8" />
-                          </div>
-                        ) : (
-                          <p className="text-xs text-zinc-500 mt-1">Upload speech audio</p>
-                        )}
-                      </label>
+                      <EmptyTile icon={<LucideImage size={18} />} title="Upload image" hint="JPG, PNG, WEBP" />
                     )}
-                  </div>
-                </div>
+                  </label>
+                </Field>
+                <Field label="Reference video">
+                  <label className={mediaTile(!!referenceVideo, 'aspect-4/3')}>
+                    <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => setUntrimmedVideo(e.target.files?.[0] || null)} />
+                    {referenceVideo ? (
+                      <>
+                        <video src={URL.createObjectURL(referenceVideo)} className="h-full w-full object-cover" autoPlay muted loop playsInline />
+                        <ChangeHint>Change video</ChangeHint>
+                      </>
+                    ) : (
+                      <EmptyTile icon={<Video size={18} />} title="Upload video" hint="Max 60s, 500MB" />
+                    )}
+                  </label>
+                </Field>
+              </div>
+            </>
+          )}
+
+          {activeFeatureTab === 'Lip Sync' && (
+            <>
+              {selectedModel.includes('video') ? (
+                <Field label="Video">
+                  <label className={mediaTile(!!referenceVideo, 'h-32')}>
+                    <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => setReferenceVideo(e.target.files?.[0] || null)} />
+                    {referenceVideo ? (
+                      <>
+                        <video src={URL.createObjectURL(referenceVideo)} className="h-full w-full bg-black object-contain" autoPlay muted loop playsInline controls />
+                        <ChangeHint>Change video</ChangeHint>
+                      </>
+                    ) : (
+                      <EmptyTile icon={<Video size={18} />} title="Upload video" />
+                    )}
+                  </label>
+                </Field>
+              ) : (
+                <Field label="Avatar image">
+                  <label className={mediaTile(!!sourceImage, 'h-32')}>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setSourceImage(e.target.files?.[0] || null)} />
+                    {sourceImage ? (
+                      <>
+                        <Image src={URL.createObjectURL(sourceImage)} alt="Source Image Preview for Lipsync" fill className="bg-black object-contain" unoptimized />
+                        <ChangeHint>Change image</ChangeHint>
+                      </>
+                    ) : (
+                      <EmptyTile icon={<LucideImage size={18} />} title="Upload avatar or source image" />
+                    )}
+                  </label>
+                </Field>
               )}
-          </div>
 
-          <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                  <Settings size={12} className="text-zinc-400" />
-                  <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Settings</span>
-              </div>
+              {selectedModel.includes('multi') ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <AudioField label="Left audio" file={leftAudio} onChange={setLeftAudio} />
+                  <AudioField label="Right audio" file={rightAudio} onChange={setRightAudio} />
+                </div>
+              ) : (
+                <AudioField label="Speech audio" file={audio} onChange={setAudio} />
+              )}
+            </>
+          )}
 
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-4">
-                  {/* Style Strength */}
-                  <div className="flex items-center justify-between gap-4">
-                      <span className="text-[10px] font-bold text-zinc-500 uppercase min-w-25">Style Strength</span>
-                      <div className="flex-1 h-1 bg-zinc-800 rounded-full relative group cursor-pointer">
-                         <div className="absolute left-[70%] top-1/2 -translate-y-1/2 w-3 h-3 bg-zinc-600 group-hover:bg-zinc-400 group-hover:scale-125 transition-all rounded-full border border-black shadow shadow-black" />
-                      </div>
-                  </div>
-
-                  {/* Preserve Content */}
-                  <div className="flex items-center justify-between gap-4">
-                      <span className="text-[10px] font-bold text-zinc-500 uppercase min-w-25">Preserve Content</span>
-                      <div className="flex-1 h-1 bg-zinc-800 rounded-full relative group cursor-pointer">
-                         <div className="absolute left-[30%] top-1/2 -translate-y-1/2 w-3 h-3 bg-blue-500 group-hover:bg-blue-400 group-hover:scale-125 transition-all rounded-full border border-black shadow shadow-black" />
-                      </div>
-                  </div>
-              </div>
-          </div>
-
-          <button 
-            onClick={handleGenerate}
-            disabled={!isReadyToGenerate || isGenerating}
-            className={`w-full py-4 rounded-2xl font-bold text-sm border flex items-center justify-center gap-2 transition-all ${
-              isReadyToGenerate && !isGenerating
-                ? 'bg-white text-black hover:bg-zinc-200 border-white shadow-lg shadow-white/10 cursor-pointer'
-                : 'bg-zinc-800 text-zinc-600 cursor-not-allowed border-zinc-800'
-            }`}
-          >
-            {isGenerating ? (
-              <>
-                <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-zinc-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                Generating...
-              </>
-            ) : (
-              'Generate New Styles'
-            )}
-          </button>
-
-          <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-xl" />
-        </div>
+          <FieldGroup>
+            <div className="grid grid-cols-2 gap-3">
+              <SliderField id="v2v-style" label="Style strength" value={styleStrength} display={`${styleStrength}%`} min={0} max={100} onChange={setStyleStrength} accentClass="accent-zinc-400" />
+              <SliderField id="v2v-preserve" label="Preserve content" value={preserveContent} display={`${preserveContent}%`} min={0} max={100} onChange={setPreserveContent} accentClass="accent-blue-500" />
+            </div>
+          </FieldGroup>
+        </ControlsCard>
 
         {/* --- History/Right Panel --- */}
         <div className="flex-1 min-w-0 flex flex-col gap-4">

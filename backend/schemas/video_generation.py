@@ -29,7 +29,7 @@ class CreateVideoRequest(BaseModel):
     model: VideoModel
     prompt: str = Field(min_length=1)
     aspect_ratio: str = Field(default="16:9")
-    duration: int = Field(default=5, ge=1, le=10)
+    duration: int = Field(default=5, ge=1, le=30)
     cfg_scale: float | None = Field(default=0.5)
     resolution: str | None = Field(default="720p")
     generate_audio: bool | None = Field(default=False)
@@ -46,7 +46,7 @@ class CreateImageToVideoRequest(BaseModel):
     prompt: str = Field(min_length=1)
     image_url: str = Field(min_length=1)
     aspect_ratio: str = Field(default="16:9")
-    duration: int = Field(default=5, ge=1, le=15)
+    duration: int = Field(default=5, ge=1, le=30)
     cfg_scale: float | None = Field(default=None)
     resolution: str | None = Field(default="720p")
     generate_audio: bool | None = Field(default=False)

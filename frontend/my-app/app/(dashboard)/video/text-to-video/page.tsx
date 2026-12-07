@@ -2,24 +2,29 @@
 import React, { useState } from 'react';
 import {
   Video,
-  Type,
   Image as LucideImage,
   Layers,
-  ChevronDown,
-  Clock,
-  Volume2,
-  Trash2,
   Search,
   Calendar,
   Star,
-  Maximize2,
-  MoreVertical,
   Sparkles,
-  Settings,
-  PlayCircle,
-  Check,
 } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { cn } from '@/lib/utils';
+import {
+  ControlsCard,
+  DurationSlider,
+  FIELD_BOX,
+  isDurationAccepted,
+  Field,
+  FieldGroup,
+  RunButton,
+  Segmented,
+  SelectField,
+  SliderField,
+  ToggleRow,
+} from '@/components/workspace/ControlsForm';
+import VideoModelPicker from '@/components/workspace/video/VideoModelPicker';
 import { asDisplayError, readApiError } from '@/lib/api/errors';
 
 type ModelCapabilities = {
@@ -117,19 +122,29 @@ const VIDEO_MODELS: VideoModelOption[] = [
   },
 ];
 
+/** The longest duration the backend accepts for text-to-video (CreateVideoRequest.duration, le=30). */
+const MAX_DURATION_SECONDS = 30;
+
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3'];
+
+const SHOT_TYPES = [
+  { value: '', label: 'Auto' },
+  { value: 'close-up', label: 'Close-up' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'wide', label: 'Wide' },
+];
+
 export default function TextToVideoPage() {
   const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [isAspectRatioOpen, setIsAspectRatioOpen] = useState(false);
   const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
   const [selectedModel, setSelectedModel] = useState('kwaivgi/kling-v2.6-std/text-to-video');
-  const [isModelSelectorExpanded, setIsModelSelectorExpanded] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | Error | null>(null);
   
   // Settings States
-  const [duration, setDuration] = useState<5 | 10>(5);
+  const [duration, setDuration] = useState(5);
   const [generateAudio, setGenerateAudio] = useState<boolean>(false);
   const [resolution, setResolution] = useState('720p');
   const [cfgScale, setCfgScale] = useState(0.5);
@@ -234,368 +249,152 @@ export default function TextToVideoPage() {
     }
   };
 
-  const aspectRatios = [
-    { label: 'Cinema (16:9)', value: '16:9', width: 'w-4', height: 'h-2.5' },
-    { label: 'Portrait (9:16)', value: '9:16', width: 'w-2.5', height: 'h-4' },
-    { label: 'Square (1:1)', value: '1:1', width: 'w-3.5', height: 'h-3.5' },
-    { label: 'Classic (4:3)', value: '4:3', width: 'w-4', height: 'h-3' },
-  ];
+  const caps = selectedModelConfig.capabilities;
+  const canCreate = !!prompt.trim() && !isLoading && isDurationAccepted(duration, MAX_DURATION_SECONDS);
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
-        {/* --- Column 2: Creation Panel --- */}
-        <div className="w-full lg:w-100 shrink-0 flex flex-col gap-4">
-          {/* Model Selector - Collapsible */}
-          <div className="space-y-2">
-            {/* Collapsed Header */}
-            <button 
-              onClick={() => setIsModelSelectorExpanded(!isModelSelectorExpanded)}
-              className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 flex items-center justify-between hover:bg-zinc-850 transition-colors group"
-            >
-              <div className="flex items-center gap-3">
-                <Sparkles size={14} className="text-zinc-400 group-hover:text-zinc-300" />
-                <div className="flex flex-col items-start gap-1">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">Model</span>
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${selectedModelConfig.color || 'bg-emerald-500'} ${!isModelSelectorExpanded ? 'animate-pulse' : ''}`} />
-                    <span className="font-bold text-white text-sm">{selectedModelConfig.name}</span>
-                    {selectedModelConfig.tag && (
-                      <span className={`${selectedModelConfig.tagColor} text-[7px] font-black px-1.5 py-0.5 rounded text-white tracking-widest`}>
-                        {selectedModelConfig.tag}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <ChevronDown size={16} className={`text-zinc-500 transition-transform ${isModelSelectorExpanded ? 'rotate-180' : ''}`} />
-            </button>
-            
-            {/* Expandable Grid */}
-            <div className={`grid transition-all duration-300 ease-in-out ${isModelSelectorExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-              <div className="overflow-hidden">
-                <div className="grid grid-cols-2 gap-2 pt-2 max-h-96 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-zinc-700 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb:hover]:bg-zinc-600">
-                  {VIDEO_MODELS.map((model) => (
-                    <button
-                      key={model.id}
-                      onClick={() => {
-                        setSelectedModel(model.id);
-                        setIsModelSelectorExpanded(false);
-                      }}
-                      className={`relative p-3 rounded-xl transition-all text-left group ${
-                        selectedModel === model.id
-                          ? 'bg-zinc-800 border-2 border-zinc-700 ring-2 ring-blue-500/20'
-                          : 'bg-zinc-900 border-2 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-850'
-                      }`}
-                    >
-                      {/* Selection Indicator */}
-                      {selectedModel === model.id && (
-                        <div className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center shadow-lg shadow-blue-500/50">
-                          <Check size={12} className="text-white" strokeWidth={3} />
-                        </div>
-                      )}
-                      
-                      {/* Model Color Indicator */}
-                      <div className={`absolute top-3 left-3 w-2 h-2 rounded-full ${model.color} ${selectedModel === model.id ? 'animate-pulse' : ''}`} />
-                      
-                      {/* Content */}
-                      <div className="pl-4 space-y-1.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className={`font-bold text-xs ${selectedModel === model.id ? 'text-white' : 'text-zinc-300'}`}>
-                            {model.name}
-                          </span>
-                          {model.tag && (
-                            <span className={`${model.tagColor} text-[7px] font-black px-1 py-0.5 rounded text-white tracking-widest`}>
-                              {model.tag}
-                            </span>
-                          )}
-                        </div>
-                        
-                        <p className="text-[10px] text-zinc-500 leading-snug line-clamp-2">
-                          {model.description}
-                        </p>
-                        
-                        {/* Features */}
-                        {model.capabilities.audio && (
-                          <div className="flex items-center gap-1 mt-2">
-                            <div className="flex items-center gap-1 bg-zinc-950 px-1.5 py-0.5 rounded border border-zinc-800">
-                              <Volume2 size={8} className="text-blue-400" />
-                              <span className="text-[8px] text-zinc-400 font-bold uppercase tracking-tight">Audio</span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
+        {/* Left: every input in one container, Create pinned in its footer */}
+        <ControlsCard
+          className="w-full lg:w-96 shrink-0"
+          footer={
+            <>
+              <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-lg" />
+              <RunButton
+                onClick={handleGenerate}
+                disabled={!canCreate}
+                ready={canCreate}
+                className="bg-emerald-600 text-white hover:bg-emerald-500"
+              >
+                {isLoading ? 'Generating...' : 'Create'}
+              </RunButton>
+              <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
+                <Sparkles size={11} className="text-emerald-500" aria-hidden />
+                <span className="font-semibold text-emerald-500">200 credits</span> per video
+              </p>
+            </>
+          }
+        >
+          <VideoModelPicker
+            models={VIDEO_MODELS.map((model) => ({ ...model, hasAudio: model.capabilities.audio }))}
+            value={selectedModel}
+            onChange={setSelectedModel}
+          />
 
-          {/* Prompt Area */}
-          <div className="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-4">
-              <textarea 
-                className="flex-1 bg-transparent border-none outline-none text-zinc-300 text-sm resize-none placeholder:text-zinc-600 font-medium leading-relaxed"
+          <Field label="Prompt" htmlFor="t2v-prompt">
+            <div className={cn(FIELD_BOX, 'focus-within:border-zinc-600')}>
+              <textarea
+                id="t2v-prompt"
+                rows={4}
+                maxLength={2000}
+                className="block w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
                 placeholder="Describe your video. For example: A 3D image of a little girl, wearing a flight jacket, skateboarding in a park."
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
-              <div className="flex items-center justify-between pt-4 border-t border-zinc-800/50">
-                   <label className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold transition-all cursor-pointer">
-                      <Video size={14} />
-                      Attach Media
-                      <input 
-                        type="file" 
-                        accept="video/*,image/*" 
-                        className="hidden" 
-                        onChange={handleFileUpload} 
-                      />
-                   </label>
-                   <span className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest">{prompt.length} / 2000</span>
+              <div className="flex items-center justify-between px-2 pb-2">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-semibold text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300">
+                  <Video size={12} aria-hidden />
+                  Attach media
+                  <input type="file" accept="video/*,image/*" className="hidden" onChange={handleFileUpload} />
+                </label>
+                <span className="text-[10px] font-semibold tabular-nums text-zinc-600">{prompt.length} / 2000</span>
               </div>
-          </div>
+            </div>
+          </Field>
 
-          {/* Settings Section */}
-          <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                  <Settings size={12} className="text-zinc-400" />
-                  <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Settings</span>
+          <FieldGroup>
+            <DurationSlider
+              id="t2v-duration"
+              value={duration}
+              onChange={setDuration}
+              maxAccepted={MAX_DURATION_SECONDS}
+              accentClass="accent-emerald-500"
+            />
+
+            {(caps.resolution || caps.shotType) && (
+              <div className="grid grid-cols-2 gap-2">
+                {caps.resolution && (
+                  <Field label="Resolution" id="t2v-resolution">
+                    <Segmented labelledBy="t2v-resolution" options={['720p', '1080p']} value={resolution} onChange={setResolution} />
+                  </Field>
+                )}
+                {caps.shotType && (
+                  <Field label="Shot type" htmlFor="t2v-shot">
+                    <SelectField id="t2v-shot" value={shotType} onChange={setShotType} options={SHOT_TYPES} />
+                  </Field>
+                )}
               </div>
-              
-              <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 space-y-4">
-                  {/* Duration */}
-                  <div className="flex items-center justify-between gap-4">
-                       <span className="text-[10px] font-bold text-zinc-500 uppercase">Duration</span>
-                       <div className="flex bg-black rounded-lg p-0.5 w-32">
-                          <button 
-                            onClick={() => setDuration(5)}
-                            className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                              duration === 5 ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                            }`}
-                          >
-                            5s
-                          </button>
-                          <button 
-                            onClick={() => setDuration(10)}
-                            className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                              duration === 10 ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                            }`}
-                          >
-                            10s
-                          </button>
-                      </div>
-                  </div>
+            )}
 
-                  {selectedModelConfig.capabilities.audio && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Audio</span>
-                        <div className="flex bg-black rounded-lg p-0.5 w-32">
-                            <button 
-                              onClick={() => setGenerateAudio(true)}
-                              className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                                generateAudio ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                              }`}
-                            >
-                              On
-                            </button>
-                            <button 
-                              onClick={() => setGenerateAudio(false)}
-                              className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                                !generateAudio ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                              }`}
-                            >
-                              Off
-                            </button>
-                        </div>
-                    </div>
-                  )}
+            <Field label="Aspect ratio" id="t2v-aspect">
+              <Segmented labelledBy="t2v-aspect" options={ASPECT_RATIOS} value={aspectRatio} onChange={setAspectRatio} />
+            </Field>
 
-                  {selectedModelConfig.capabilities.resolution && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Resolution</span>
-                        <select
-                          title="Video resolution"
-                          aria-label="Video resolution"
-                          value={resolution}
-                          onChange={(e) => setResolution(e.target.value)}
-                          className="bg-black border border-zinc-800 rounded-lg px-3 py-2 text-xs font-bold text-white outline-none"
-                        >
-                          <option value="720p">720p</option>
-                          <option value="1080p">1080p</option>
-                        </select>
-                    </div>
-                  )}
+            {caps.cfgScale && (
+              <SliderField
+                id="t2v-cfg"
+                label="CFG scale"
+                value={cfgScale}
+                display={cfgScale.toFixed(1)}
+                min={0}
+                max={1}
+                step={0.1}
+                onChange={setCfgScale}
+                accentClass="accent-emerald-500"
+              />
+            )}
 
-                  {selectedModelConfig.capabilities.cfgScale && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">CFG Scale</span>
-                        <div className="flex items-center gap-3 w-40">
-                          <input
-                            type="range"
-                            title="CFG scale"
-                            aria-label="CFG scale"
-                            min="0"
-                            max="1"
-                            step="0.1"
-                            value={cfgScale}
-                            onChange={(e) => setCfgScale(Number(e.target.value))}
-                            className="flex-1 accent-blue-500"
-                          />
-                          <span className="text-xs font-bold text-white w-8 text-right">{cfgScale.toFixed(1)}</span>
-                        </div>
-                    </div>
-                  )}
+            {caps.seed && (
+              <Field label="Seed" htmlFor="t2v-seed">
+                <input
+                  id="t2v-seed"
+                  type="number"
+                  min="0"
+                  value={seed}
+                  onChange={(e) => setSeed(e.target.value)}
+                  placeholder="Random"
+                  className={cn(FIELD_BOX, 'h-9 w-full px-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
+                />
+              </Field>
+            )}
 
-                  {selectedModelConfig.capabilities.shotType && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Shot Type</span>
-                        <select
-                          title="Shot type"
-                          aria-label="Shot type"
-                          value={shotType}
-                          onChange={(e) => setShotType(e.target.value)}
-                          className="bg-black border border-zinc-800 rounded-lg px-3 py-2 text-xs font-bold text-white outline-none"
-                        >
-                          <option value="">Auto</option>
-                          <option value="close-up">Close-up</option>
-                          <option value="medium">Medium</option>
-                          <option value="wide">Wide</option>
-                        </select>
-                    </div>
-                  )}
-
-                  {selectedModelConfig.capabilities.promptExpansion && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Prompt Expansion</span>
-                        <div className="flex bg-black rounded-lg p-0.5 w-32">
-                            <button 
-                              onClick={() => setEnablePromptExpansion(true)}
-                              className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                                enablePromptExpansion ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                              }`}
-                            >
-                              On
-                            </button>
-                            <button 
-                              onClick={() => setEnablePromptExpansion(false)}
-                              className={`flex-1 py-1.5 rounded-md text-[10px] font-bold transition-all ${
-                                !enablePromptExpansion ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/20' : 'text-zinc-600 hover:text-zinc-400'
-                              }`}
-                            >
-                              Off
-                            </button>
-                        </div>
-                    </div>
-                  )}
-
-                  {selectedModelConfig.capabilities.seed && (
-                    <div className="flex items-center justify-between gap-4">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Seed</span>
-                        <input
-                          type="number"
-                          title="Seed"
-                          aria-label="Seed"
-                          min="0"
-                          value={seed}
-                          onChange={(e) => setSeed(e.target.value)}
-                          placeholder="Optional"
-                          className="w-32 bg-black border border-zinc-800 rounded-lg px-3 py-2 text-xs font-bold text-white outline-none"
-                        />
-                    </div>
-                  )}
-
-                  {selectedModelConfig.capabilities.multiPrompt && (
-                    <div className="space-y-2">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Multi Prompt</span>
-                        <textarea
-                          value={multiPromptInput}
-                          onChange={(e) => setMultiPromptInput(e.target.value)}
-                          placeholder="One prompt per line"
-                          className="w-full min-h-20 bg-black border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 outline-none resize-none"
-                        />
-                    </div>
-                  )}
-
-                  {selectedModelConfig.capabilities.elementList && (
-                    <div className="space-y-2">
-                        <span className="text-[10px] font-bold text-zinc-500 uppercase">Element List</span>
-                        <textarea
-                          value={elementListInput}
-                          onChange={(e) => setElementListInput(e.target.value)}
-                          placeholder="One element per line"
-                          className="w-full min-h-20 bg-black border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 outline-none resize-none"
-                        />
-                    </div>
-                  )}
-
-                  {/* Aspect Ratio */}
-                  <div className="flex items-center justify-between gap-4 z-20">
-                      <span className="text-[10px] font-bold text-zinc-500 uppercase">Aspect ratio</span>
-                      <div className="relative">
-                          <button 
-                            onClick={() => setIsAspectRatioOpen(!isAspectRatioOpen)}
-                            className="flex items-center gap-2 hover:text-zinc-300 transition-colors group"
-                          >
-                               <div className={`${aspectRatios.find(ar => ar.value === aspectRatio)?.width} ${aspectRatios.find(ar => ar.value === aspectRatio)?.height} border-2 border-zinc-500 rounded-sm group-hover:border-zinc-300 transition-colors`} />
-                               <span className="text-xs font-bold text-white">{aspectRatios.find(ar => ar.value === aspectRatio)?.label}</span>
-                               <ChevronDown size={14} className={`text-zinc-500 ml-1 transition-transform ${isAspectRatioOpen ? 'rotate-180' : ''}`} />
-                          </button>
-                          
-                          {isAspectRatioOpen && (
-                            <div className="absolute right-0 top-full mt-2 w-48 bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden shadow-2xl z-50 py-1">
-                                {aspectRatios.map((ratio) => (
-                                    <button
-                                        key={ratio.value}
-                                        onClick={() => {
-                                            setAspectRatio(ratio.value);
-                                            setIsAspectRatioOpen(false);
-                                        }}
-                                        className={`w-full flex items-center gap-3 px-4 py-3 transition-colors ${
-                                            aspectRatio === ratio.value ? 'bg-zinc-900' : 'hover:bg-zinc-900'
-                                        }`}
-                                    >
-                                        <div className={`flex items-center justify-center w-6`}>
-                                            <div 
-                                                className={`border-2 rounded-sm transition-all ${
-                                                    ratio.width
-                                                } ${
-                                                    ratio.height
-                                                } ${
-                                                    aspectRatio === ratio.value 
-                                                        ? 'border-blue-500 bg-blue-500/10' 
-                                                        : 'border-zinc-600'
-                                                }`} 
-                                            />
-                                        </div>
-                                        <span className={`text-xs font-bold ${aspectRatio === ratio.value ? 'text-white' : 'text-zinc-400'}`}>{ratio.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-                          )}
-                      </div>
-                  </div>
+            {(caps.audio || caps.promptExpansion) && (
+              <div className="space-y-2.5">
+                {caps.audio && <ToggleRow label="Generate audio" checked={generateAudio} onChange={setGenerateAudio} />}
+                {caps.promptExpansion && (
+                  <ToggleRow label="Prompt expansion" checked={enablePromptExpansion} onChange={setEnablePromptExpansion} />
+                )}
               </div>
-          </div>
+            )}
 
-          {/* Create Button */}
-          <button 
-            onClick={handleGenerate}
-            disabled={!prompt.trim() || isLoading}
-            className={`w-full py-3.5 rounded-xl font-bold text-sm transition-all shadow-inner ${
-              !prompt.trim() || isLoading 
-                ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed border border-zinc-700' 
-                : 'bg-emerald-600 text-white hover:bg-emerald-500 border border-emerald-500 shadow-emerald-900/50'
-            }`}
-          >
-            {isLoading ? "Generating..." : "Create"}
-          </button>
+            {caps.multiPrompt && (
+              <Field label="Multi prompt" htmlFor="t2v-multi">
+                <textarea
+                  id="t2v-multi"
+                  rows={2}
+                  value={multiPromptInput}
+                  onChange={(e) => setMultiPromptInput(e.target.value)}
+                  placeholder="One prompt per line"
+                  className={cn(FIELD_BOX, 'block w-full resize-none px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
+                />
+              </Field>
+            )}
 
-          <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-xl" />
-          
-          <div className="flex items-center justify-center gap-2">
-              <Sparkles size={14} className="text-emerald-500" />
-              <span className="text-[11px] font-bold text-emerald-500 uppercase tracking-wide">200 credits will be charged</span>
-          </div>
-        </div>
+            {caps.elementList && (
+              <Field label="Element list" htmlFor="t2v-elements">
+                <textarea
+                  id="t2v-elements"
+                  rows={2}
+                  value={elementListInput}
+                  onChange={(e) => setElementListInput(e.target.value)}
+                  placeholder="One element per line"
+                  className={cn(FIELD_BOX, 'block w-full resize-none px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
+                />
+              </Field>
+            )}
+          </FieldGroup>
+        </ControlsCard>
 
         {/* --- Column 3: History/Gallery Panel --- */}
         <div className="flex-1 min-w-0 flex flex-col gap-4">
