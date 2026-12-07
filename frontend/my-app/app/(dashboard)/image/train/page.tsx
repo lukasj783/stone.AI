@@ -3,8 +3,6 @@ import React, { useState } from 'react';
 import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
   Upload,
-  BrainCircuit,
-  Image as ImageIcon,
   User,
   Package,
   Sparkles,
@@ -12,12 +10,9 @@ import {
   CheckCircle2,
   Plus,
   Palette,
-  Heart,
-  Share2,
   Play,
   MessageSquare,
   Share,
-  Lock,
   Clock
 } from 'lucide-react';
 import { motion } from 'framer-motion';
