@@ -1,6 +1,5 @@
 import asyncio
 from collections.abc import Callable
-
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 
 from schemas.image_generation import (
