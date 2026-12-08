@@ -258,30 +258,32 @@ export function SliderField({
 export const DURATION_MIN = 0;
 export const DURATION_MAX = 30;
 
-/** Whether the server takes this duration: at least 1s and no more than `maxAccepted`. */
-export function isDurationAccepted(seconds: number, maxAccepted: number): boolean {
-  return seconds >= 1 && seconds <= maxAccepted;
+/** Whether the model takes this duration: from `minAccepted` (1s unless given) to `maxAccepted`. */
+export function isDurationAccepted(seconds: number, maxAccepted: number, minAccepted = 1): boolean {
+  return seconds >= minAccepted && seconds <= maxAccepted;
 }
 
 /**
- * A 0–30s duration slider. When the value is outside what the server takes
- * (1s to `maxAccepted`), it says so under the slider; the page keeps its run
- * button disabled with isDurationAccepted.
+ * A 0–30s duration slider. When the value is outside what the model takes
+ * (`minAccepted` to `maxAccepted`), it says so under the slider; the page keeps
+ * its run button disabled with isDurationAccepted.
  */
 export function DurationSlider({
   id,
   value,
   onChange,
   maxAccepted,
+  minAccepted = 1,
   accentClass,
 }: {
   id: string;
   value: number;
   onChange: (seconds: number) => void;
   maxAccepted: number;
+  minAccepted?: number;
   accentClass?: string;
 }) {
-  const accepted = isDurationAccepted(value, maxAccepted);
+  const accepted = isDurationAccepted(value, maxAccepted, minAccepted);
   return (
     <div className="space-y-1">
       <SliderField
@@ -300,7 +302,9 @@ export function DurationSlider({
       </div>
       {!accepted && (
         <p role="alert" className="text-[11px] font-medium text-amber-400">
-          {value < 1 ? 'Pick at least 1 second.' : `This tool takes up to ${maxAccepted} seconds.`}
+          {value < minAccepted
+            ? `Pick at least ${minAccepted} second${minAccepted === 1 ? '' : 's'}.`
+            : `This tool takes up to ${maxAccepted} seconds.`}
         </p>
       )}
     </div>

@@ -36,7 +36,9 @@ from services.project_runtime import load_project_runtime
 from services.shot_lipsync import ShotLipsyncError, lipsync_shot, load_shot_voice_lines
 from tasks.shot_video_tasks import submit_shot_video
 from services.wavespeed_service import (
+    REFERENCE_KINDS,
     WaveSpeedServiceError,
+    upload_reference_media,
     synthesize_image_to_video,
     synthesize_video,
     upload_source_image,
@@ -520,6 +522,9 @@ def generate_video(request: CreateVideoRequest, background_tasks: BackgroundTask
             model=request.model,
             video_url=url,
         )
+    except ValueError as e:
+        # The request asks a model for references it does not take.
+        raise HTTPException(status_code=400, detail=str(e))
     except WaveSpeedServiceError as e:
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
@@ -642,6 +647,21 @@ async def generate_motion_transfer(
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
+
+
+@router.post("/reference-upload")
+async def upload_reference(file: UploadFile = File(...), kind: str = Form(...)) -> dict[str, str]:
+    """Store an image, video or audio used as a text-to-video reference; returns its public URL."""
+    if kind not in REFERENCE_KINDS:
+        raise HTTPException(status_code=400, detail=f"kind must be one of {', '.join(REFERENCE_KINDS)}")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="The reference file is empty")
+    try:
+        url = upload_reference_media(content, file.filename or kind, file.content_type or "", kind)
+    except WaveSpeedServiceError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    return {"url": url}
 
 
 @router.post("/upload-input")

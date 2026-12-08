@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Video,
   Image as LucideImage,
@@ -24,12 +24,45 @@ import {
   SliderField,
   ToggleRow,
 } from '@/components/workspace/ControlsForm';
-import VideoModelPicker from '@/components/workspace/video/VideoModelPicker';
-import { asDisplayError, readApiError } from '@/lib/api/errors';
+import { VideoModelCombobox } from '@/components/workspace/video/VideoModelCombobox';
+import { pickOption, resolutionOptions } from '@/lib/workspace/video-options';
+import { asDisplayError } from '@/lib/api/errors';
+import { generateTextToVideo, type GenerateTextToVideoPayload } from '@/lib/api/video-generation';
+import { ReferenceMediaField } from '@/components/workspace/video/ReferenceMediaField';
+import { useReferenceMedia } from '@/components/workspace/video/useReferenceMedia';
+import {
+  type ReferenceLimits,
+  desiredLengths,
+  isBusy,
+  referenceProblems,
+  trimAction,
+  urlsOf,
+} from '@/lib/workspace/video-references';
+
+/** `value`, once it has stopped changing for `delayMs`. */
+function useSettledValue<T>(value: T, delayMs: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return settled;
+}
 
 type ModelCapabilities = {
+  /** Has a "Generate audio" switch. */
   audio?: boolean;
+  /** Always renders audio, with no switch for it. */
+  nativeAudio?: boolean;
   resolution?: boolean;
+  /** Resolutions the model takes; 720p and 1080p unless given. */
+  resolutions?: readonly string[];
+  /** Aspect ratios the model takes; 16:9, 9:16, 1:1 and 4:3 unless given. */
+  aspectRatios?: readonly string[];
+  /** Shortest clip the model renders, in seconds; 1 unless given. */
+  minDuration?: number;
+  /** Reference images, videos and audio the model takes; none unless given. */
+  references?: ReferenceLimits;
   cfgScale?: boolean;
   shotType?: boolean;
   promptExpansion?: boolean;
@@ -42,9 +75,7 @@ type VideoModelOption = {
   id: string;
   name: string;
   description: string;
-  color: string;
   tag?: string;
-  tagColor?: string;
   capabilities: ModelCapabilities;
 };
 
@@ -57,12 +88,61 @@ function parseLines(value: string) {
 
 const VIDEO_MODELS: VideoModelOption[] = [
   {
+    id: 'bytedance/seedance-2.5/text-to-video',
+    name: 'Seedance 2.5',
+    description: 'Cinematic motion with native audio, 4–30s up to 4K',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p', '4k'],
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      minDuration: 4,
+      references: {
+        images: 30, videos: 10, audios: 10, tokenStyle: 'spaced', maxVideoSeconds: 30, maxAudioSeconds: 30,
+      },
+    },
+  },
+  {
+    id: 'kwaivgi/kling-v4.0/text-to-video',
+    name: 'Kling 4.0',
+    description: '3–30s clips up to 4K with built-in stereo audio and 21:9 framing',
+    tag: 'NEW',
+    capabilities: {
+      nativeAudio: true,
+      resolution: true,
+      resolutions: ['720p', '1080p', '4k'],
+      aspectRatios: ['16:9', '9:16', '1:1', '21:9'],
+      minDuration: 3,
+      // Sent to Kling's reference-to-video endpoint; videos past 30s in all are trimmed, not refused.
+      references: {
+        images: 10, videos: 5, audios: 3, tokenStyle: 'joined', audioClipSeconds: [5, 30], keepsOriginalSound: true,
+      },
+    },
+  },
+  {
+    id: 'alibaba/wan-3.0/text-to-video',
+    name: 'Wan 3.0',
+    description: 'Low-cost 2–30s clips with audio, prompt expansion and seed',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p'],
+      minDuration: 2,
+      promptExpansion: true,
+      seed: true,
+      // Sent to Wan's reference-to-video endpoint.
+      references: {
+        images: 10, videos: 5, audios: 5, tokenStyle: 'plain',
+        videoClipSeconds: [1, 15], maxVideoSeconds: 15, maxAudioSeconds: 15, maxVideoPlusOutputSeconds: 30,
+      },
+    },
+  },
+  {
     id: 'kwaivgi/kling-v3.0-pro/text-to-video',
     name: 'Kling 3.0 Pro',
     description: 'The highest motion quality, and is consistent over long duration',
-    tag: 'NEW',
-    tagColor: 'bg-orange-500',
-    color: 'bg-orange-500',
     capabilities: {
       audio: true,
       cfgScale: true,
@@ -75,7 +155,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'kwaivgi/kling-v2.6-std/text-to-video',
     name: 'Kling 2.6 Std',
     description: 'Optimized for high-fidelity video generation with excellent motion',
-    color: 'bg-emerald-500',
     capabilities: {},
   },
   {
@@ -83,8 +162,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
     name: 'Veo 3',
     description: 'Advanced temporal consistency and artistic style control',
     tag: 'BETA',
-    tagColor: 'bg-blue-500',
-    color: 'bg-blue-500',
     capabilities: {
       audio: true,
       resolution: true,
@@ -94,7 +171,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'google/veo3.1-fast/text-to-video',
     name: 'Veo 3.1 Fast',
     description: 'High-speed generation with high fidelity',
-    color: 'bg-indigo-500',
     capabilities: {
       audio: true,
       resolution: true,
@@ -104,7 +180,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'google/veo3.1-lite/text-to-video',
     name: 'Veo 3.1 Lite',
     description: 'Lightweight generation for fast turnarounds',
-    color: 'bg-indigo-400',
     capabilities: {
       resolution: true,
     },
@@ -113,11 +188,12 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'alibaba/wan-2.7/text-to-video',
     name: 'Wan 2.7',
     description: 'Top-tier motion consistency and image prompt expansion',
-    color: 'bg-yellow-500',
     capabilities: {
       resolution: true,
       promptExpansion: true,
       seed: true,
+      // One audio track to guide the video.
+      references: { images: 0, videos: 0, audios: 1, tokenStyle: null },
     },
   },
 ];
@@ -126,6 +202,7 @@ const VIDEO_MODELS: VideoModelOption[] = [
 const MAX_DURATION_SECONDS = 30;
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3'];
+const RESOLUTIONS = ['720p', '1080p'];
 
 const SHOT_TYPES = [
   { value: '', label: 'Auto' },
@@ -155,23 +232,85 @@ export default function TextToVideoPage() {
   const [elementListInput, setElementListInput] = useState('');
 
   const selectedModelConfig = VIDEO_MODELS.find((model) => model.id === selectedModel) ?? VIDEO_MODELS[0];
+  const caps = selectedModelConfig.capabilities;
+  const resolutionChoices = caps.resolutions ?? RESOLUTIONS;
+  const aspectRatioChoices = caps.aspectRatios ?? ASPECT_RATIOS;
+  // A choice the newly picked model doesn't offer falls back to one it does.
+  const activeResolution = pickOption(resolution, resolutionChoices, '720p');
+  const activeAspectRatio = pickOption(aspectRatio, aspectRatioChoices, '16:9');
+  const minDuration = caps.minDuration ?? 1;
+
+  const references = useReferenceMedia();
+  const [keepOriginalSound, setKeepOriginalSound] = useState(false);
+  // A file being read or trimmed has no settled length yet, so it is not measured against the limits.
+  const settledReferences = references.items.map((item) => (isBusy(item) ? { ...item, seconds: undefined } : item));
+  const referenceIssues = referenceProblems(caps.references, settledReferences, duration, selectedModelConfig.name);
+  const referencesTrimming = references.items.some((item) => item.status === 'trimming');
+  const referencesBusy = references.items.some(isBusy);
+  const showReferences = Boolean(caps.references) || references.items.length > 0;
+
+  // Fit each video and audio reference to what the model takes: send it whole, ask before its
+  // first cut, cut it once the user agrees; redo it when the model or (after the slider settles)
+  // the duration changes the room it has.
+  const trimDuration = useSettledValue(duration, 600);
+  const { items: referenceItems, trim, restore, upload } = references;
+  // The budget is shared, so nothing is decided until every length is known.
+  const allLengthsRead = !referenceItems.some((item) => item.status === 'reading');
+  const wantedLengths = useMemo(
+    () => (allLengthsRead ? desiredLengths(caps.references, referenceItems, trimDuration) : new Map<string, number>()),
+    [allLengthsRead, caps.references, referenceItems, trimDuration],
+  );
+  /** Files too long for this model, waiting for the user to allow a cut, with the length they would be cut to. */
+  const trimQuestions = new Map<string, number>();
+  for (const item of referenceItems) {
+    if (item.kind === 'image' || (item.status !== 'pending' && item.status !== 'ready')) continue;
+    const target = wantedLengths.get(item.id);
+    if (target !== undefined && trimAction(item, target) === 'ask') trimQuestions.set(item.id, target);
+  }
+
+  useEffect(() => {
+    if (!allLengthsRead) return;
+    for (const item of referenceItems) {
+      if (item.kind === 'image' || (item.status !== 'pending' && item.status !== 'ready')) continue;
+      const target = wantedLengths.get(item.id);
+      const action = trimAction(item, target);
+      if (action === 'ask') continue; // the row asks; the file waits unsent until answered
+      if (action === 'trim' && target !== undefined) trim(item.id, item.kind, target);
+      else if (action === 'restore') restore(item.id, item.kind);
+      else if (item.status === 'pending') upload(item.id, item.kind);
+    }
+  }, [allLengthsRead, referenceItems, wantedLengths, trim, restore, upload]);
+
+  const insertToken = (token: string) => {
+    setPrompt((current) => (current.trim() ? `${current.trimEnd()} ${token} ` : `${token} `));
+  };
 
   const handleGenerate = async () => {
-    if (!prompt.trim() || isLoading) return;
+    if (!canCreate) return;
 
-    const payload: Record<string, unknown> = {
+    const payload: GenerateTextToVideoPayload = {
       model: selectedModel,
       prompt,
-      aspect_ratio: aspectRatio,
+      aspect_ratio: activeAspectRatio,
       duration,
     };
+
+    if (caps.references) {
+      const images = urlsOf(references.items, 'image');
+      const videos = urlsOf(references.items, 'video');
+      const audios = urlsOf(references.items, 'audio');
+      if (images.length) payload.reference_images = images;
+      if (videos.length) payload.reference_videos = videos;
+      if (audios.length) payload.reference_audios = audios;
+      if (videos.length && caps.references.keepsOriginalSound) payload.keep_original_sound = keepOriginalSound;
+    }
 
     if (selectedModelConfig.capabilities.audio) {
       payload.generate_audio = generateAudio;
     }
 
     if (selectedModelConfig.capabilities.resolution) {
-      payload.resolution = resolution;
+      payload.resolution = activeResolution;
     }
 
     if (selectedModelConfig.capabilities.cfgScale) {
@@ -208,16 +347,7 @@ export default function TextToVideoPage() {
     setGeneratedVideoUrl(null);
     setError(null);
     try {
-      const res = await fetch("http://localhost:8000/video/generate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      });
-      
-      if (!res.ok) await readApiError(res, "Failed to generate video");
-      const data = await res.json();
+      const data = await generateTextToVideo(payload);
       setGeneratedVideoUrl(data.video_url);
     } catch (err) {
       console.error(err);
@@ -227,30 +357,12 @@ export default function TextToVideoPage() {
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setError(null);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      const res = await fetch("http://localhost:8000/video/upload-input", {
-        method: "POST",
-        body: formData
-      });
-      if (!res.ok) await readApiError(res, "Upload failed");
-      const data = await res.json();
-      alert("File uploaded successfully to Supabase input-videos: " + data.url);
-    } catch (err) {
-      console.error(err);
-      setError(asDisplayError(err, "Error uploading file"));
-    }
-  };
-
-  const caps = selectedModelConfig.capabilities;
-  const canCreate = !!prompt.trim() && !isLoading && isDurationAccepted(duration, MAX_DURATION_SECONDS);
+  const canCreate =
+    !!prompt.trim() &&
+    !isLoading &&
+    isDurationAccepted(duration, MAX_DURATION_SECONDS, minDuration) &&
+    !referencesBusy &&
+    referenceIssues.length === 0;
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
@@ -266,7 +378,11 @@ export default function TextToVideoPage() {
                 ready={canCreate}
                 className="bg-emerald-600 text-white hover:bg-emerald-500"
               >
-                {isLoading ? 'Generating...' : 'Create'}
+                {isLoading
+                  ? 'Generating...'
+                  : trimQuestions.size > 0
+                    ? 'Answer the trim question first'
+                    : referencesTrimming ? 'Trimming references…' : referencesBusy ? 'Uploading references…' : 'Create'}
               </RunButton>
               <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
                 <Sparkles size={11} className="text-emerald-500" aria-hidden />
@@ -275,11 +391,7 @@ export default function TextToVideoPage() {
             </>
           }
         >
-          <VideoModelPicker
-            models={VIDEO_MODELS.map((model) => ({ ...model, hasAudio: model.capabilities.audio }))}
-            value={selectedModel}
-            onChange={setSelectedModel}
-          />
+          <VideoModelCombobox models={VIDEO_MODELS} value={selectedModel} onChange={setSelectedModel} />
 
           <Field label="Prompt" htmlFor="t2v-prompt">
             <div className={cn(FIELD_BOX, 'focus-within:border-zinc-600')}>
@@ -292,16 +404,28 @@ export default function TextToVideoPage() {
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
-              <div className="flex items-center justify-between px-2 pb-2">
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] font-semibold text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300">
-                  <Video size={12} aria-hidden />
-                  Attach media
-                  <input type="file" accept="video/*,image/*" className="hidden" onChange={handleFileUpload} />
-                </label>
+              <div className="flex items-center justify-end px-2 pb-2">
                 <span className="text-[10px] font-semibold tabular-nums text-zinc-600">{prompt.length} / 2000</span>
               </div>
             </div>
           </Field>
+
+          {showReferences && (
+            <ReferenceMediaField
+              limits={caps.references}
+              items={references.items}
+              onAdd={references.add}
+              onRemove={references.remove}
+              modelName={selectedModelConfig.name}
+              trimQuestions={trimQuestions}
+              onUseFull={(id, kind) => references.restore(id, kind, true)}
+              onTrim={references.approveTrim}
+              onInsertToken={insertToken}
+              problems={referenceIssues}
+              keepOriginalSound={keepOriginalSound}
+              onKeepOriginalSoundChange={setKeepOriginalSound}
+            />
+          )}
 
           <FieldGroup>
             <DurationSlider
@@ -309,14 +433,20 @@ export default function TextToVideoPage() {
               value={duration}
               onChange={setDuration}
               maxAccepted={MAX_DURATION_SECONDS}
+              minAccepted={minDuration}
               accentClass="accent-emerald-500"
             />
 
             {(caps.resolution || caps.shotType) && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className={cn('grid gap-2', caps.resolution && caps.shotType && 'grid-cols-2')}>
                 {caps.resolution && (
                   <Field label="Resolution" id="t2v-resolution">
-                    <Segmented labelledBy="t2v-resolution" options={['720p', '1080p']} value={resolution} onChange={setResolution} />
+                    <Segmented
+                      labelledBy="t2v-resolution"
+                      options={resolutionOptions(resolutionChoices)}
+                      value={activeResolution}
+                      onChange={setResolution}
+                    />
                   </Field>
                 )}
                 {caps.shotType && (
@@ -328,8 +458,17 @@ export default function TextToVideoPage() {
             )}
 
             <Field label="Aspect ratio" id="t2v-aspect">
-              <Segmented labelledBy="t2v-aspect" options={ASPECT_RATIOS} value={aspectRatio} onChange={setAspectRatio} />
+              <Segmented
+                labelledBy="t2v-aspect"
+                options={aspectRatioChoices}
+                value={activeAspectRatio}
+                onChange={setAspectRatio}
+              />
             </Field>
+
+            {caps.nativeAudio && (
+              <p className="text-[11px] text-zinc-500">This model always adds synchronized stereo audio.</p>
+            )}
 
             {caps.cfgScale && (
               <SliderField

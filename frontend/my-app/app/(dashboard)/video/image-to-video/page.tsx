@@ -28,11 +28,21 @@ import {
   ToggleRow,
   isDurationAccepted,
 } from '@/components/workspace/ControlsForm';
-import VideoModelPicker from '@/components/workspace/video/VideoModelPicker';
+import { VideoModelCombobox } from '@/components/workspace/video/VideoModelCombobox';
+import { pickOption, resolutionOptions } from '@/lib/workspace/video-options';
 
 type ModelCapabilities = {
+  /** Has a "Generate audio" switch. */
   audio?: boolean;
+  /** Always renders audio, with no switch for it. */
+  nativeAudio?: boolean;
   resolution?: boolean;
+  /** Resolutions the model takes; 720p and 1080p unless given. */
+  resolutions?: readonly string[];
+  /** Aspect ratios the model takes; null when the output follows the input image. */
+  aspectRatios?: readonly string[] | null;
+  /** Shortest clip the model renders, in seconds; 1 unless given. */
+  minDuration?: number;
   cfgScale?: boolean;
   shotType?: boolean;
   promptExpansion?: boolean;
@@ -45,20 +55,56 @@ type VideoModelOption = {
   id: ImageToVideoModel;
   name: string;
   description: string;
-  color: string;
   tag?: string;
-  tagColor?: string;
   capabilities: ModelCapabilities;
 };
 
 const VIDEO_MODELS: VideoModelOption[] = [
   {
+    id: 'bytedance/seedance-2.5/image-to-video',
+    name: 'Seedance 2.5',
+    description: 'Cinematic motion with native audio, 4–30s up to 4K. Keeps the image’s aspect ratio.',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p', '4k'],
+      aspectRatios: null,
+      minDuration: 4,
+    },
+  },
+  {
+    id: 'kwaivgi/kling-v4.0/image-to-video',
+    name: 'Kling 4.0',
+    description: '3–30s clips up to 4K with built-in stereo audio and 21:9 framing.',
+    tag: 'NEW',
+    capabilities: {
+      nativeAudio: true,
+      resolution: true,
+      resolutions: ['720p', '1080p', '4k'],
+      aspectRatios: ['16:9', '9:16', '1:1', '21:9'],
+      minDuration: 3,
+    },
+  },
+  {
+    id: 'alibaba/wan-3.0/image-to-video',
+    name: 'Wan 3.0',
+    description: 'Low-cost 2–30s clips with audio, prompt expansion and seed. Keeps the image’s aspect ratio.',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p'],
+      aspectRatios: null,
+      minDuration: 2,
+      promptExpansion: true,
+      seed: true,
+    },
+  },
+  {
     id: 'kwaivgi/kling-v3.0-std/image-to-video',
     name: 'Kling 3',
     description: 'Backend-supported Kling image-to-video with shot and CFG controls.',
-    color: 'bg-emerald-500',
-    tag: 'BACKEND',
-    tagColor: 'bg-emerald-600',
     capabilities: {
       cfgScale: true,
       shotType: true,
@@ -70,9 +116,6 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'google/veo3.1/image-to-video',
     name: 'Veo 3.1',
     description: 'Backend-supported Veo image-to-video with optional audio and 1080p.',
-    color: 'bg-blue-500',
-    tag: 'BACKEND',
-    tagColor: 'bg-blue-600',
     capabilities: {
       audio: true,
       resolution: true,
@@ -82,22 +125,18 @@ const VIDEO_MODELS: VideoModelOption[] = [
     id: 'bytedance/seedance-2.0/image-to-video',
     name: 'Seedance 2.0',
     description: 'Backend-supported Seedance image-to-video with cinematic motion.',
-    color: 'bg-orange-500',
-    tag: 'BACKEND',
-    tagColor: 'bg-orange-600',
     capabilities: {
       resolution: true,
+      aspectRatios: null,
     },
   },
   {
     id: 'alibaba/wan-2.7/image-to-video',
     name: 'Wan 2.7',
     description: 'Backend-supported Wan image-to-video with prompt expansion and seed.',
-    color: 'bg-yellow-500',
-    tag: 'BACKEND',
-    tagColor: 'bg-yellow-600',
     capabilities: {
       resolution: true,
+      aspectRatios: null,
       promptExpansion: true,
       seed: true,
     },
@@ -108,6 +147,7 @@ const VIDEO_MODELS: VideoModelOption[] = [
 const MAX_DURATION_SECONDS = 30;
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3'];
+const RESOLUTIONS = ['720p', '1080p'];
 
 export default function ImageToVideoPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -135,6 +175,13 @@ export default function ImageToVideoPage() {
     () => VIDEO_MODELS.find((model) => model.id === selectedModel) ?? VIDEO_MODELS[0],
     [selectedModel]
   );
+  const caps = selectedModelConfig.capabilities;
+  const resolutionChoices = caps.resolutions ?? RESOLUTIONS;
+  const aspectRatioOptions = caps.aspectRatios === undefined ? ASPECT_RATIOS : caps.aspectRatios;
+  // A choice the newly picked model doesn't offer falls back to one it does.
+  const activeResolution = pickOption(resolution, resolutionChoices, '720p');
+  const activeAspectRatio = aspectRatioOptions ? pickOption(aspectRatio, aspectRatioOptions, '16:9') : aspectRatio;
+  const minDuration = caps.minDuration ?? 1;
 
   useEffect(() => {
     if (!imageFile) {
@@ -167,8 +214,10 @@ export default function ImageToVideoPage() {
         }
 
         setHistoryItems((data ?? []) as VideoGenerationHistoryItem[]);
-      } catch (error: any) {
-        console.error('Failed to load image-to-video history:', error?.message || JSON.stringify(error) || error);
+      } catch (error) {
+        // Supabase errors are plain objects with a message, not Error instances.
+        const message = (error as { message?: string } | null)?.message;
+        console.error('Failed to load image-to-video history:', message || JSON.stringify(error) || error);
         setHistoryError('Unable to load image-to-video history. Apply the updated SQL if the new generation_type column is missing.');
       } finally {
         setIsHistoryLoading(false);
@@ -198,10 +247,10 @@ export default function ImageToVideoPage() {
         model: selectedModel,
         prompt,
         image: imageFile,
-        aspect_ratio: aspectRatio,
+        aspect_ratio: activeAspectRatio,
         duration,
         ...(selectedModelConfig.capabilities.audio ? { generate_audio: generateAudio } : {}),
-        ...(selectedModelConfig.capabilities.resolution ? { resolution: resolution } : {}),
+        ...(selectedModelConfig.capabilities.resolution ? { resolution: activeResolution } : {}),
         ...(selectedModelConfig.capabilities.cfgScale && cfgScale.trim() ? { cfg_scale: Number(cfgScale) } : {}),
         ...(selectedModelConfig.capabilities.shotType && shotType.trim() ? { shot_type: shotType } : {}),
         ...(selectedModelConfig.capabilities.promptExpansion ? { enable_prompt_expansion: enablePromptExpansion } : {}),
@@ -235,8 +284,9 @@ export default function ImageToVideoPage() {
   };
 
   const canGenerate =
-    Boolean(imageFile && prompt.trim()) && !isGenerating && isDurationAccepted(duration, MAX_DURATION_SECONDS);
-  const caps = selectedModelConfig.capabilities;
+    Boolean(imageFile && prompt.trim()) &&
+    !isGenerating &&
+    isDurationAccepted(duration, MAX_DURATION_SECONDS, minDuration);
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
@@ -262,10 +312,10 @@ export default function ImageToVideoPage() {
               </>
             }
           >
-            <VideoModelPicker
-              models={VIDEO_MODELS.map((model) => ({ ...model, hasAudio: model.capabilities.audio }))}
+            <VideoModelCombobox
+              models={VIDEO_MODELS}
               value={selectedModel}
-              onChange={setSelectedModel}
+              onChange={(id) => setSelectedModel(id as ImageToVideoModel)}
             />
 
             <input
@@ -331,14 +381,20 @@ export default function ImageToVideoPage() {
                 value={duration}
                 onChange={setDuration}
                 maxAccepted={MAX_DURATION_SECONDS}
+                minAccepted={minDuration}
                 accentClass="accent-blue-500"
               />
 
               {(caps.resolution || caps.shotType) && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className={cn('grid gap-2', caps.resolution && caps.shotType && 'grid-cols-2')}>
                   {caps.resolution && (
                     <Field label="Resolution" id="i2v-resolution">
-                      <Segmented labelledBy="i2v-resolution" options={['720p', '1080p']} value={resolution} onChange={setResolution} />
+                      <Segmented
+                        labelledBy="i2v-resolution"
+                        options={resolutionOptions(resolutionChoices)}
+                        value={activeResolution}
+                        onChange={setResolution}
+                      />
                     </Field>
                   )}
                   {caps.shotType && (
@@ -355,9 +411,18 @@ export default function ImageToVideoPage() {
                 </div>
               )}
 
-              <Field label="Aspect ratio" id="i2v-aspect">
-                <Segmented labelledBy="i2v-aspect" options={ASPECT_RATIOS} value={aspectRatio} onChange={setAspectRatio} />
-              </Field>
+              {aspectRatioOptions ? (
+                <Field label="Aspect ratio" id="i2v-aspect">
+                  <Segmented
+                    labelledBy="i2v-aspect"
+                    options={aspectRatioOptions}
+                    value={activeAspectRatio}
+                    onChange={setAspectRatio}
+                  />
+                </Field>
+              ) : (
+                <p className="text-[11px] text-zinc-500">Aspect ratio follows your start frame.</p>
+              )}
 
               {caps.cfgScale && (
                 <SliderField
@@ -385,6 +450,10 @@ export default function ImageToVideoPage() {
                     className={cn(FIELD_BOX, 'h-9 w-full px-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none')}
                   />
                 </Field>
+              )}
+
+              {caps.nativeAudio && (
+                <p className="text-[11px] text-zinc-500">This model always adds synchronized stereo audio.</p>
               )}
 
               {(caps.audio || caps.promptExpansion) && (

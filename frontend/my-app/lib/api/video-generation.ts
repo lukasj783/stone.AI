@@ -186,6 +186,39 @@ export async function batchDeleteVideos(items: { id: number; url: string }[]): P
   if (!response.ok) return readApiError(response, 'Failed to delete videos');
 }
 
+/** Stores an image, video or audio file used as a text-to-video reference; returns its public URL. */
+export async function uploadVideoReference(file: File, kind: 'image' | 'video' | 'audio'): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('kind', kind);
+  const response = await fetch(`${getApiBaseUrl()}/api/video/reference-upload`, { method: 'POST', body: formData });
+  if (!response.ok) return readApiError(response, `Could not upload ${file.name}`);
+  const data = (await response.json()) as { url: string };
+  return data.url;
+}
+
+/** Request body of POST /api/video/generate; see backend CreateVideoRequest. */
+export type GenerateTextToVideoPayload = Record<string, unknown> & {
+  model: string;
+  prompt: string;
+  aspect_ratio: string;
+  duration: number;
+  reference_images?: string[];
+  reference_videos?: string[];
+  reference_audios?: string[];
+  keep_original_sound?: boolean;
+};
+
+export async function generateTextToVideo(payload: GenerateTextToVideoPayload): Promise<{ model: string; video_url: string }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) return readApiError(response, 'Failed to generate video');
+  return response.json() as Promise<{ model: string; video_url: string }>;
+}
+
 export async function generateLipsync(payload: GenerateLipsyncPayload): Promise<LipsyncResponse> {
   const formData = new FormData();
   formData.append('model', payload.model);
@@ -199,7 +232,7 @@ export async function generateLipsync(payload: GenerateLipsyncPayload): Promise<
   if (payload.resolution) formData.append('resolution', payload.resolution);
   if (typeof payload.seed === 'number') formData.append('seed', String(payload.seed));
 
-  const response = await fetch(`${getApiBaseUrl()}/video/lipsync`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/lipsync`, {
     method: 'POST',
     body: formData,
   });
@@ -253,7 +286,7 @@ export async function generateImageToVideo(payload: GenerateImageToVideoPayload)
     formData.append('element_list', payload.element_list.join('\n'));
   }
 
-  const response = await fetch(`${getApiBaseUrl()}/video/image-to-video`, {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/image-to-video`, {
     method: 'POST',
     body: formData,
   });

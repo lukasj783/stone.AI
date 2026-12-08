@@ -1,6 +1,7 @@
 import json
 import re
 import uuid
+from dataclasses import dataclass
 import os
 import requests
 import wavespeed
@@ -469,6 +470,29 @@ def _build_text_to_video_params(request: CreateVideoRequest) -> dict[str, object
         if request.seed is not None:
             params["seed"] = request.seed
 
+    # Seedance 2.5: 4-30s, 480p-4k; audio is on unless turned off.
+    if request.model.value == "bytedance/seedance-2.5/text-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+
+    # Kling 4.0: 3-30s, 720p-4k; always renders synchronized audio, no switch for it.
+    if request.model.value == "kwaivgi/kling-v4.0/text-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+
+    # Wan 3.0: 2-30s, 480p-1080p.
+    if request.model.value == "alibaba/wan-3.0/text-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+        if request.enable_prompt_expansion is not None:
+            params["enable_prompt_expansion"] = request.enable_prompt_expansion
+        if request.seed is not None:
+            params["seed"] = request.seed
+
     return params
 
 
@@ -517,18 +541,137 @@ def _build_image_to_video_params(request: CreateImageToVideoRequest) -> dict[str
         if request.last_image:
             params["last_image"] = request.last_image
 
+    # Seedance 2.5: output follows the input image's aspect ratio, so none is sent.
+    if request.model.value == "bytedance/seedance-2.5/image-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+        if request.last_image:
+            params["last_image"] = request.last_image
+
+    # Kling 4.0: always renders synchronized audio, no switch for it.
+    if request.model.value == "kwaivgi/kling-v4.0/image-to-video":
+        params["aspect_ratio"] = request.aspect_ratio
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.last_image:
+            params["last_image"] = request.last_image
+
+    # Wan 3.0: aspect ratio adapts to the input image when omitted.
+    if request.model.value == "alibaba/wan-3.0/image-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+        if request.enable_prompt_expansion is not None:
+            params["enable_prompt_expansion"] = request.enable_prompt_expansion
+        if request.seed is not None:
+            params["seed"] = request.seed
+        if request.last_image:
+            params["last_image"] = request.last_image
+
     return params
+
+
+@dataclass(frozen=True)
+class ReferenceSpec:
+    """How a text-to-video model takes reference media, from its WaveSpeed docs."""
+    label: str
+    # The endpoint called when references are attached; some models have a separate
+    # reference-to-video endpoint, others take references on text-to-video itself.
+    endpoint: str
+    image_field: str | None
+    video_field: str | None
+    audio_field: str | None
+    max_images: int
+    max_videos: int
+    max_audios: int
+    # The audio field takes one URL rather than a list.
+    single_audio: bool = False
+    # Takes keep_original_sound when reference videos are attached.
+    keeps_original_sound: bool = False
+
+
+TEXT_TO_VIDEO_REFERENCES: dict[str, ReferenceSpec] = {
+    # Takes references on text-to-video itself: 30 images, 10 videos and 10 audios (30s in all each).
+    "bytedance/seedance-2.5/text-to-video": ReferenceSpec(
+        label="Seedance 2.5", endpoint="bytedance/seedance-2.5/text-to-video",
+        image_field="reference_images", video_field="reference_videos", audio_field="reference_audios",
+        max_images=30, max_videos=10, max_audios=10,
+    ),
+    # Text-to-video takes none; reference-to-video takes 10 images, 5 videos and 3 audios.
+    "kwaivgi/kling-v4.0/text-to-video": ReferenceSpec(
+        label="Kling 4.0", endpoint="kwaivgi/kling-v4.0/reference-to-video",
+        image_field="images", video_field="videos", audio_field="audios",
+        max_images=10, max_videos=5, max_audios=3, keeps_original_sound=True,
+    ),
+    # Text-to-video takes none; reference-to-video takes 10 images, 5 videos and 5 audios.
+    "alibaba/wan-3.0/text-to-video": ReferenceSpec(
+        label="Wan 3.0", endpoint="alibaba/wan-3.0/reference-to-video",
+        image_field="reference_images", video_field="reference_videos", audio_field="reference_audios",
+        max_images=10, max_videos=5, max_audios=5,
+    ),
+    # One audio URL to guide the video.
+    "alibaba/wan-2.7/text-to-video": ReferenceSpec(
+        label="Wan 2.7", endpoint="alibaba/wan-2.7/text-to-video",
+        image_field=None, video_field=None, audio_field="audio",
+        max_images=0, max_videos=0, max_audios=1, single_audio=True,
+    ),
+}
+
+
+def _model_label(model_id: str) -> str:
+    spec = TEXT_TO_VIDEO_REFERENCES.get(model_id)
+    return spec.label if spec else model_id
+
+
+def build_text_to_video_call(request: CreateVideoRequest) -> tuple[str, dict[str, object]]:
+    """The WaveSpeed endpoint and parameters for a text-to-video request, references included.
+
+    Raises ValueError when the model takes no references of a kind that was sent, or fewer than were sent.
+    """
+    params = _build_text_to_video_params(request)
+    model_id = request.model.value
+    images = request.reference_images or []
+    videos = request.reference_videos or []
+    audios = request.reference_audios or []
+    if not (images or videos or audios):
+        return model_id, params
+
+    spec = TEXT_TO_VIDEO_REFERENCES.get(model_id)
+    label = _model_label(model_id)
+    for kind, given, most in (
+        ("images", images, spec.max_images if spec else 0),
+        ("videos", videos, spec.max_videos if spec else 0),
+        ("audio clips", audios, spec.max_audios if spec else 0),
+    ):
+        if len(given) > most:
+            if most == 0:
+                raise ValueError(f"{label} takes no reference {kind}.")
+            raise ValueError(f"{label} takes up to {most} reference {kind}; {len(given)} were attached.")
+    assert spec is not None  # every kind above was empty or allowed, so the model has a spec
+
+    if images and spec.image_field:
+        params[spec.image_field] = images
+    if videos and spec.video_field:
+        params[spec.video_field] = videos
+        if spec.keeps_original_sound and request.keep_original_sound is not None:
+            params["keep_original_sound"] = request.keep_original_sound
+    if audios and spec.audio_field:
+        params[spec.audio_field] = audios[0] if spec.single_audio else audios
+    return spec.endpoint, params
 
 
 def synthesize_video(request: CreateVideoRequest) -> str:
     """
     Calls WaveSpeed to generate a video and uploads the result to Supabase storage.
     """
-    params = _build_text_to_video_params(request)
+    endpoint, params = build_text_to_video_call(request)
 
     try:
         client = _create_wavespeed_client()
-        output = client.run(request.model.value, params)
+        output = client.run(endpoint, params)
         video_url = output["outputs"][0]
     except Exception as e:
         raise wavespeed_error_from("Failed to generate video via WaveSpeed", e) from e
@@ -609,6 +752,20 @@ def upload_source_audio(file_bytes: bytes, filename: str, content_type: str) -> 
     storage_name = f"lipsync_source_{uuid.uuid4().hex}.{safe_ext}"
     normalized_content_type = content_type or f"audio/{'mpeg' if safe_ext == 'mp3' else safe_ext}"
     return _upload_bytes_to_bucket("input-audios", file_bytes, storage_name, normalized_content_type)
+
+
+REFERENCE_KINDS = ("image", "video", "audio")
+
+
+def upload_reference_media(file_bytes: bytes, filename: str, content_type: str, kind: str) -> str:
+    """Store a text-to-video reference file and return its public URL for WaveSpeed to fetch."""
+    if kind == "image":
+        return upload_source_image(file_bytes, filename, content_type)
+    if kind == "video":
+        return upload_source_video(file_bytes, filename, content_type)
+    if kind == "audio":
+        return upload_source_audio(file_bytes, filename, content_type)
+    raise ValueError(f"Reference kind must be one of {', '.join(REFERENCE_KINDS)}; got {kind!r}.")
 
 
 def _build_lipsync_params(request: CreateLipsyncRequest) -> dict[str, object]:
