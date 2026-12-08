@@ -10,6 +10,9 @@ class VideoModel(str, Enum):
     veo3_1_fast = "google/veo3.1-fast/text-to-video"
     veo3_1_lite = "google/veo3.1-lite/text-to-video"
     wan_2_7 = "alibaba/wan-2.7/text-to-video"
+    seedance_2_5 = "bytedance/seedance-2.5/text-to-video"
+    kling_v4_0 = "kwaivgi/kling-v4.0/text-to-video"
+    wan_3_0 = "alibaba/wan-3.0/text-to-video"
 
 
 class ImageToVideoModel(str, Enum):
@@ -17,6 +20,9 @@ class ImageToVideoModel(str, Enum):
     veo3_1 = "google/veo3.1/image-to-video"
     seedance_2_0 = "bytedance/seedance-2.0/image-to-video"
     wan_2_7 = "alibaba/wan-2.7/image-to-video"
+    seedance_2_5 = "bytedance/seedance-2.5/image-to-video"
+    kling_v4_0 = "kwaivgi/kling-v4.0/image-to-video"
+    wan_3_0 = "alibaba/wan-3.0/image-to-video"
 
 
 class MotionTransferModel(str, Enum):
@@ -39,6 +45,14 @@ class CreateVideoRequest(BaseModel):
     seed: int | None = Field(default=None)
     element_list: list | None = Field(default=None)
     multi_prompt: list | None = Field(default=None)
+    # Reference media, as public URLs (see /api/video/reference-upload). Each model takes its
+    # own number of each kind and names them in the prompt its own way; see
+    # services.wavespeed_service.TEXT_TO_VIDEO_REFERENCES. The caps here are the largest any model takes.
+    reference_images: list[str] | None = Field(default=None, max_length=30)
+    reference_videos: list[str] | None = Field(default=None, max_length=10)
+    reference_audios: list[str] | None = Field(default=None, max_length=10)
+    # Kling 4.0 with reference videos: keep their own sound instead of generating new audio.
+    keep_original_sound: bool | None = Field(default=None)
 
 
 class CreateImageToVideoRequest(BaseModel):
