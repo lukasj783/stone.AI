@@ -285,6 +285,8 @@ export interface TimelineState {
   activeTool: TimelineTool;
   loopStart: number | null;
   loopEnd: number | null;
+  /** Shot List timeline items already taken onto this timeline (see mergeShotClips). */
+  importedTimelineItemIds?: string[];
 }
 
 export interface ExportConfig {

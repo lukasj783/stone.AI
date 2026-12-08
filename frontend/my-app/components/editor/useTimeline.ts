@@ -133,6 +133,8 @@ export function useTimeline() {
     tl,
     setTl,
     historyIndex,
+    canUndo: historyIndex >= 0,
+    canRedo: historyIndex + 1 < history.length,
     undo,
     redo,
     addElementToTrack,

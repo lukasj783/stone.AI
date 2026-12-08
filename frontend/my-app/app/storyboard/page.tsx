@@ -13,7 +13,7 @@ import {
 const TopNav = () => (
   <header className="h-14 bg-[#18181b] border-b border-zinc-800 flex items-center justify-between px-4 shrink-0">
     <div className="flex items-center gap-4">
-      <Link href="/story" className="p-2 hover:bg-zinc-800 rounded-lg transition-colors text-zinc-400 hover:text-white">
+      <Link href="/"className="p-2 hover:bg-zinc-800 rounded-lg transition-colors text-zinc-400 hover:text-white">
         <Home size={18} />
       </Link>
       <div className="flex items-center gap-2">
@@ -39,7 +39,7 @@ const TopNav = () => (
         <LayoutTemplate size={16} />
         Storyboard
       </Link>
-      <Link href="/editor" className="flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-medium text-zinc-400 hover:text-white transition-colors">
+      <Link href="/studio?view=timeline"className="flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-medium text-zinc-400 hover:text-white transition-colors">
         <Film size={16} />
         Timeline
       </Link>

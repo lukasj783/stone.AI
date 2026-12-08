@@ -26,6 +26,8 @@ from schemas.video_generation import (
     StartShotVideoBatchRequest,
     AddShotVideoToTimelineRequest,
     AddShotVideoToTimelineResponse,
+    ShotTimelineClip,
+    ShotTimelineResponse,
 )
 from services.duration_budget import MAX_CLIP_SECONDS, MIN_CLIP_SECONDS
 from services.project_runtime import load_project_runtime
@@ -204,6 +206,72 @@ def add_shot_video_to_timeline(payload: AddShotVideoToTimelineRequest) -> AddSho
         raise HTTPException(status_code=400, detail=str(error)) from error
     except Exception as error:
         raise HTTPException(status_code=500, detail=f"Failed to add shot video to timeline: {error}") from error
+
+
+def shot_timeline_clips(
+    items: list[dict[str, Any]],
+    assets: list[dict[str, Any]],
+    shots: list[dict[str, Any]],
+    scenes: list[dict[str, Any]],
+) -> list[ShotTimelineClip]:
+    """Timeline items with their video URL and a "Scene N · Shot M" label, in timeline order.
+
+    Items whose asset has no URL are left out: there is nothing to play.
+    """
+    url_by_asset = {asset["id"]: asset.get("url") for asset in assets if asset.get("id")}
+    shot_by_id = {shot["id"]: shot for shot in shots if shot.get("id")}
+    scene_number = {
+        scene["id"]: index + 1
+        for index, scene in enumerate(sorted(scenes, key=lambda scene: int(scene.get("sort_order") or 0)))
+    }
+    clips: list[ShotTimelineClip] = []
+    for item in sorted(items, key=lambda item: float(item.get("start_time") or 0)):
+        url = url_by_asset.get(item.get("asset_id"))
+        if not isinstance(url, str) or not url:
+            continue
+        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        shot_id = metadata.get("shot_id") if isinstance(metadata.get("shot_id"), str) else None
+        shot = shot_by_id.get(shot_id) if shot_id else None
+        parts = []
+        if shot and shot.get("scene_id") in scene_number:
+            parts.append(f"Scene {scene_number[shot['scene_id']]}")
+        if shot and shot.get("shot_number") is not None:
+            parts.append(f"Shot {shot['shot_number']}")
+        clips.append(ShotTimelineClip(
+            timeline_item_id=str(item["id"]),
+            shot_id=shot_id,
+            asset_id=str(item["asset_id"]),
+            url=url,
+            start_time=float(item.get("start_time") or 0),
+            duration=float(item.get("duration") or 5),
+            label=" · ".join(parts) or "Shot video",
+        ))
+    return clips
+
+
+@router.get("/shot-list/timeline", response_model=ShotTimelineResponse)
+def get_shot_timeline(project_id: str) -> ShotTimelineResponse:
+    """The shot videos added to this project's timeline from the Shot List."""
+    supabase = get_supabase_client()
+    if not supabase:
+        raise HTTPException(status_code=500, detail="Supabase client not configured")
+    try:
+        items = _rows(supabase.table("timeline_items").select(
+            "id, asset_id, start_time, duration, metadata"
+        ).eq("project_id", project_id).execute())
+        if not items:
+            return ShotTimelineResponse(project_id=project_id, clips=[])
+        asset_ids = list({item["asset_id"] for item in items if item.get("asset_id")})
+        assets = _rows(supabase.table("assets").select("id, url").in_("id", asset_ids).execute()) if asset_ids else []
+        shot_ids = list({
+            item["metadata"]["shot_id"] for item in items
+            if isinstance(item.get("metadata"), dict) and isinstance(item["metadata"].get("shot_id"), str)
+        })
+        shots = _rows(supabase.table("shots").select("id, scene_id, shot_number").in_("id", shot_ids).execute()) if shot_ids else []
+        scenes = _rows(supabase.table("scenes").select("id, sort_order").eq("project_id", project_id).execute())
+        return ShotTimelineResponse(project_id=project_id, clips=shot_timeline_clips(items, assets, shots, scenes))
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Failed to load the shot timeline: {error}") from error
 
 
 def _batch_response(project_id: str, batch_id: str) -> ShotVideoBatchResponse:

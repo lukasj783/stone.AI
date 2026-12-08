@@ -1,4 +1,5 @@
 import { readApiError } from './errors';
+import type { ShotClip } from '@/lib/workspace/timeline-shots';
 import { GenerateImageToVideoPayload, ImageToVideoResponse, GenerateLipsyncPayload, LipsyncResponse } from '@/lib/types/video-generation';
 
 function getApiBaseUrl(): string {
@@ -137,6 +138,14 @@ export async function addShotVideoToTimeline(
   });
   if (!response.ok) return readApiError(response, 'Failed to add video to timeline');
   return response.json() as Promise<AddShotVideoToTimelineResponse>;
+}
+
+/** The shot videos added to a project's timeline from the Shot List. */
+export async function getShotTimelineClips(projectId: string): Promise<ShotClip[]> {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/shot-list/timeline?project_id=${encodeURIComponent(projectId)}`);
+  if (!response.ok) return readApiError(response, 'Failed to load the shot videos on the timeline');
+  const data = (await response.json()) as { clips: ShotClip[] };
+  return data.clips;
 }
 
 export async function batchDeleteVideos(items: { id: number; url: string }[]): Promise<void> {

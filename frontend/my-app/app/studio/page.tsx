@@ -16,6 +16,7 @@ import { StoryboardWorkspace } from '@/components/studio/workspace/StoryboardWor
 import { ShotListWorkspace } from '@/components/studio/workspace/ShotListWorkspace';
 import { Voices } from '@/components/studio/workspace/Voices';
 import { ProjectsGallery } from '@/components/studio/workspace/ProjectsGallery';
+import { TimelineEditor } from '@/components/editor/TimelineEditor';
 import DeleteConfirmationModal from '@/components/ui/DeleteConfirmationModal';
 import { generateSceneStoryboard } from '@/lib/api/image-generation';
 import { useProject } from '@/lib/useProject';
@@ -25,7 +26,7 @@ import {
 } from '@/lib/studioVideoTypes';
 
 /** Workspace views another page may open directly with ?view=. */
-const DEEP_LINK_VIEWS = new Set(['voices']);
+const DEEP_LINK_VIEWS = new Set(['voices', 'timeline']);
 
 export default function StudioPage() {
   const {
@@ -301,6 +302,8 @@ export default function StudioPage() {
         );
       case 'voices':
         return <Voices projectId={projectId} />;
+      case 'timeline':
+        return <TimelineEditor projectId={projectId} projectName={projectName} />;
       default:
         return (
           <div className="p-8 flex flex-col items-center justify-center h-full text-zinc-500">

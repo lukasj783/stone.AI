@@ -166,6 +166,23 @@ class AddShotVideoToTimelineResponse(BaseModel):
     created: bool
 
 
+class ShotTimelineClip(BaseModel):
+    """A shot video placed on the project timeline from the Shot List."""
+    timeline_item_id: str
+    shot_id: str | None
+    asset_id: str
+    url: str
+    start_time: float
+    duration: float
+    # "Scene 2 · Shot 3", for the timeline and asset names.
+    label: str
+
+
+class ShotTimelineResponse(BaseModel):
+    project_id: str
+    clips: list[ShotTimelineClip]
+
+
 class CreateMotionTransferRequest(BaseModel):
     model: MotionTransferModel
     image_url: str = Field(min_length=1)
