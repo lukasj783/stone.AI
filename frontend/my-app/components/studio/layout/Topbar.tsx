@@ -35,7 +35,7 @@ export function StudioTopbar({
   return (
     <header className="h-14 border-b border-zinc-800 bg-[#0A0A0B] shrink-0 flex items-center justify-between px-4 z-20">
       <div className="flex items-center gap-2">
-        <Link href="/story" className="p-2 hover:bg-zinc-800 rounded-lg transition-colors text-zinc-400 hover:text-white">
+        <Link href="/"className="p-2 hover:bg-zinc-800 rounded-lg transition-colors text-zinc-400 hover:text-white">
           <Home size={18} />
         </Link>
         <div className="w-8 h-8 bg-violet-600 rounded-lg flex items-center justify-center shrink-0">
