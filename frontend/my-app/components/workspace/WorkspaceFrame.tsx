@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import WorkspaceTabs from './WorkspaceTabs';
 import { scheduleIdle } from '@/lib/workspace/schedule-idle';
 import type { Tab } from '@/lib/workspace/tabs';
+import type { ToolGuide } from '@/lib/workspace/tool-guides';
 
 type WorkspaceFrameProps = {
   /** Accessible name of the tab bar, e.g. "Image tools". */
@@ -13,6 +14,8 @@ type WorkspaceFrameProps = {
   preload?: () => void;
   /** Addresses of `full` tools, which take the whole content area: the tab bar is hidden there. */
   fullHrefs?: readonly string[];
+  /** Tool guides keyed by the address each tab links to; tabs with one show its icon and guide card. */
+  guides?: Readonly<Record<string, ToolGuide>>;
   children: React.ReactNode;
 };
 
@@ -21,7 +24,7 @@ type WorkspaceFrameProps = {
  * the tab bar. The current tool renders as `children`,
  * full width below it.
  */
-export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, children }: WorkspaceFrameProps) {
+export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, guides, children }: WorkspaceFrameProps) {
   const pathname = usePathname();
   const isFull = fullHrefs?.includes(pathname) ?? false;
 
@@ -32,7 +35,7 @@ export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, childr
     <div data-workspace-frame className="flex flex-col gap-5">
       {/* Hidden rather than unmounted on full tools, so it stays put when the user switches back. */}
       <div hidden={isFull}>
-        <WorkspaceTabs label={label} tabs={tabs} />
+        <WorkspaceTabs label={label} tabs={tabs} guides={guides} />
       </div>
       <div className="min-w-0">{children}</div>
     </div>
