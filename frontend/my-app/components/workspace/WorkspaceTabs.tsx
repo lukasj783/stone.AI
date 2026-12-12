@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { activeTabIndex, type Tab, type TabItem } from '@/lib/workspace/tabs';
 import type { ToolGuide } from '@/lib/workspace/tool-guides';
+import { popoverPlacement } from '@/lib/workspace/popover-position';
 import ToolGuideCard, { GUIDE_ICONS } from './ToolGuideCard';
 
 const TAB_BASE =
@@ -16,6 +17,8 @@ const TAB_IDLE = 'text-zinc-500 border-transparent hover:text-zinc-300 hover:bg-
 type Guides = Readonly<Record<string, ToolGuide>>;
 
 const OPEN_DELAY_MS = 300;
+/** Width of the Edit menu when it shows a card per tool (Tailwind's w-md). */
+const GUIDED_MENU_WIDTH = 448;
 const CLOSE_DELAY_MS = 150;
 
 /**
@@ -161,6 +164,8 @@ function TabDropdown({ tab, active, pathname, guides }: { tab: Tab; active: bool
   const guided = itemGuides.every(Boolean);
   const firstGuide = itemGuides[0];
   const Icon = guided && firstGuide ? GUIDE_ICONS[firstGuide.icon] : null;
+  // Measured on open so the wide menu stays on screen, however far in the button sits.
+  const [placement, setPlacement] = useState<{ align: 'left' | 'right'; maxWidth: number }>({ align: 'left', maxWidth: GUIDED_MENU_WIDTH });
 
   // While open: a click outside closes it; Escape closes it and returns focus to the button.
   useEffect(() => {
@@ -195,7 +200,13 @@ function TabDropdown({ tab, active, pathname, guides }: { tab: Tab; active: bool
         type="button"
         aria-expanded={open}
         aria-controls={menuId}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          const box = buttonRef.current?.getBoundingClientRect();
+          if (!open && box) {
+            setPlacement(popoverPlacement({ anchorLeft: box.left, anchorRight: box.right, width: GUIDED_MENU_WIDTH, viewportWidth: window.innerWidth }));
+          }
+          setOpen((o) => !o);
+        }}
         className={`${TAB_BASE} ${active ? TAB_ACTIVE : TAB_IDLE}`}
       >
         {Icon && <Icon size={16} aria-hidden />}
@@ -207,9 +218,10 @@ function TabDropdown({ tab, active, pathname, guides }: { tab: Tab; active: bool
       {open && (
         <ul
           id={menuId}
-          className={`absolute left-0 top-full z-50 mt-2 rounded-xl border border-zinc-800 bg-zinc-950 p-1 shadow-xl shadow-black/50 ${
-            guided ? 'w-md max-w-[calc(100vw-2rem)]' : 'min-w-52'
+          className={`absolute top-full z-50 mt-2 rounded-xl border border-zinc-800 bg-zinc-950 p-1 shadow-xl shadow-black/50 ${
+            guided ? `w-md ${placement.align === 'right' ? 'right-0' : 'left-0'}` : 'left-0 min-w-52'
           }`}
+          style={guided ? { maxWidth: placement.maxWidth } : undefined}
         >
           {tab.items.map((item, i) => {
             const isCurrent = item.href === pathname;

@@ -64,3 +64,10 @@ test('guidesByHref keys guides by the address their tab links to', () => {
   assert.equal(byHref['/image/face-swap'], IMAGE_TOOL_GUIDES['face-swap']);
   assert.equal(Object.keys(byHref).length, IMAGE_TOOLS.length);
 });
+
+test('Multiple Angle does not promise that the 3D angle controls change the result', () => {
+  // generateMultipleAngle sends only the image and prompt; the angle sliders drive the preview alone.
+  const guide = IMAGE_TOOL_GUIDES['multiple-angle'];
+  assert.doesNotMatch(guide.tips.join(' '), /3D preview/);
+  assert.match(guide.preview ?? '', /angle controls aren't connected yet/);
+});

@@ -90,7 +90,8 @@ export const IMAGE_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
     summary: 'See your subject from other camera angles.',
     needs: ['A reference image of the subject', 'Optional: a prompt'],
     gives: 'A set of images from different viewpoints',
-    tips: ['Set the angle in the 3D preview before you generate.', 'A plain background keeps the subject consistent.'],
+    tips: ['A plain background keeps the subject consistent.', 'Use the prompt to ask for the views you want.'],
+    preview: "The angle controls aren't connected yet: results follow your image and prompt.",
   },
   upscale: {
     icon: 'upscale',
