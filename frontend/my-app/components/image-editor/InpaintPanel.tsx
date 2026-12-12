@@ -37,8 +37,8 @@ interface InpaintPanelProps {
 }
 
 const inpaintModels: ImageModelChoice<InpaintModel>[] = [
-  { id: 'wavespeed-ai/flux-fill-dev', name: 'FLUX Fill Dev', maker: 'Black Forest Labs', provider: 'wavespeed' },
-  { id: 'google/nano-banana-pro/edit', name: 'Nano Banana Pro', maker: 'Google', provider: 'wavespeed' },
+  { id: 'wavespeed-ai/flux-fill-dev', name: 'FLUX Fill Dev', maker: 'Black Forest Labs', provider: 'wavespeed', description: 'Best for strict brush-mask edits.' },
+  { id: 'google/nano-banana-pro/edit', name: 'Nano Banana Pro', maker: 'Google', provider: 'wavespeed', description: 'Best for high-quality guided edits.' },
 ];
 
 const sizePresets = [

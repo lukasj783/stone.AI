@@ -39,7 +39,7 @@ const createModels: ImageModelChoice[] = [
   { id: 'google/nano-banana-pro/text-to-image-multi', name: 'Nano Banana Pro Multi', maker: 'Google', provider: 'wavespeed' },
   { id: 'nanobanana2', name: 'Nano Banana 2', maker: 'Google', provider: 'replicate' },
   { id: 'google/nano-banana-2/text-to-image', name: 'Nano Banana 2', maker: 'Google', provider: 'wavespeed' },
-  { id: 'google/nano-banana-2.1/text-to-image', name: 'Nano Banana 2.1', maker: 'Google', provider: 'wavespeed' },
+  { id: 'google/nano-banana-2.1/text-to-image', name: 'Nano Banana 2.1', maker: 'Google', provider: 'wavespeed', tag: 'New' },
   { id: 'seedream45', name: 'Seedream 4.5', maker: 'ByteDance', provider: 'replicate' },
   { id: 'bytedance/seedream-v4.5', name: 'Seedream 4.5', maker: 'ByteDance', provider: 'wavespeed' },
   { id: 'bytedance/seedream-v5.0-lite', name: 'Seedream 5.0 Lite', maker: 'ByteDance', provider: 'wavespeed' },

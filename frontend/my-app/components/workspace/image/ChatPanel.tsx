@@ -41,7 +41,7 @@ import {
 // Chat to Edit's own models; the storyboard's edit models are added after these once loaded.
 const chatModels: ImageModelChoice[] = [
   { id: 'nanobanana', name: 'Nano Banana Pro', maker: 'Google', provider: 'replicate' },
-  { id: 'nanobanana2', name: 'Nano Banana 2', maker: 'Google', provider: 'replicate' },
+  { id: 'nanobanana2', name: 'Nano Banana 2', maker: 'Google', provider: 'replicate', tag: 'New' },
   { id: 'google/nano-banana-pro/edit-multi', name: 'Nano Banana Pro Edit Multi', maker: 'Google', provider: 'wavespeed' },
   { id: 'google/nano-banana/edit', name: 'Nano Banana Edit', maker: 'Google', provider: 'wavespeed' },
   { id: 'google/nano-banana-pro/edit', name: 'Nano Banana Pro Edit', maker: 'Google', provider: 'wavespeed' },

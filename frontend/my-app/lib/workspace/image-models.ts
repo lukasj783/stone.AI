@@ -11,6 +11,12 @@ export interface ImageModelChoice<Id extends string = string> {
   maker: string;
   /** Who runs it; requests go here. */
   provider: ImageProvider;
+  /** One line on what the model is good at. */
+  description?: string;
+  /** A short badge after the name, such as NEW. */
+  tag?: string;
+  /** Most reference images the model takes, when known. */
+  maxImages?: number;
 }
 
 const PROVIDER_NAMES: Record<ImageProvider, string> = { replicate: 'Replicate', wavespeed: 'WaveSpeed' };
@@ -60,5 +66,6 @@ export function storyboardChoices(
       name: option.label,
       maker: makerFromModelId(option.id, option.family),
       provider: 'wavespeed',
+      maxImages: option.max_images,
     }));
 }

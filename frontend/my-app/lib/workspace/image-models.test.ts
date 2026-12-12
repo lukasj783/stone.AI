@@ -53,7 +53,7 @@ test('storyboardChoices turns storyboard options into WaveSpeed choices, skippin
     storyboardOption('google/nano-banana-pro/edit', 'Nano Banana Pro Edit', 'Google Nano Banana'),
   ];
   assert.deepEqual(storyboardChoices(options, new Set(['google/nano-banana-pro/edit'])), [
-    { id: 'google/nano-banana-2.1/edit', name: 'Nano Banana 2.1 Edit', maker: 'Google', provider: 'wavespeed' },
+    { id: 'google/nano-banana-2.1/edit', name: 'Nano Banana 2.1 Edit', maker: 'Google', provider: 'wavespeed', maxImages: 14 },
   ]);
 });
 
