@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { IMAGE_BASE, IMAGE_TOOLS } from './image-tools.ts';
+import { IMAGE_TOOL_GUIDES, guidesByHref, shouldPlayClip } from './tool-guides.ts';
+
+test('one guide per Image tool, and none for tools that do not exist', () => {
+  assert.deepEqual(Object.keys(IMAGE_TOOL_GUIDES).sort(), IMAGE_TOOLS.map((t) => t.slug).sort());
+});
+
+test('every guide has a short summary, something needed, an output and one to three tips', () => {
+  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+    assert.ok(guide.summary.length > 0 && guide.summary.length <= 100, `summary of "${slug}"`);
+    assert.ok(guide.needs.length >= 1, `needs of "${slug}"`);
+    assert.ok(guide.gives.length > 0, `gives of "${slug}"`);
+    assert.ok(guide.tips.length >= 1 && guide.tips.length <= 3, `tips of "${slug}"`);
+  }
+});
+
+test('example pictures live under /images/tools/ and exist on disk', () => {
+  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+    for (const src of [guide.example?.after, guide.example?.before].filter(Boolean) as string[]) {
+      assert.ok(src.startsWith('/images/tools/'), `${slug}: ${src}`);
+      assert.ok(existsSync(join('public', src)), `${slug}: ${src} is missing from public/`);
+    }
+  }
+});
+
+test('clips live under /videos/tools/, are MP4 and exist on disk', () => {
+  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+    const clip = guide.example?.clip;
+    if (!clip) continue;
+    assert.ok(clip.startsWith('/videos/tools/') && clip.endsWith('.mp4'), `${slug}: ${clip}`);
+    assert.ok(existsSync(join('public', clip)), `${slug}: ${clip} is missing from public/`);
+  }
+});
+
+test('a clip plays only when it exists, is active, on screen, allowed to move and not broken', () => {
+  const ok = { hasClip: true, active: true, inView: true, reducedMotion: false, failed: false };
+  assert.equal(shouldPlayClip(ok), true);
+  assert.equal(shouldPlayClip({ ...ok, hasClip: false }), false);
+  assert.equal(shouldPlayClip({ ...ok, active: false }), false);
+  assert.equal(shouldPlayClip({ ...ok, inView: false }), false);
+  assert.equal(shouldPlayClip({ ...ok, reducedMotion: true }), false);
+  assert.equal(shouldPlayClip({ ...ok, failed: true }), false);
+});
+
+test('Create, Chat to Edit and Edit Image use the existing example pictures', () => {
+  assert.equal(IMAGE_TOOL_GUIDES.create.example?.after, '/images/tools/create-image.jpg');
+  assert.equal(IMAGE_TOOL_GUIDES.chat.example?.after, '/images/tools/chat-image.jpg');
+  assert.equal(IMAGE_TOOL_GUIDES.edit.example?.after, '/images/tools/edit-image.jpg');
+});
+
+test('tools that do not produce real results yet say so', () => {
+  assert.match(IMAGE_TOOL_GUIDES.upscale.preview ?? '', /isn't connected yet/);
+  assert.match(IMAGE_TOOL_GUIDES.train.preview ?? '', /isn't connected yet/);
+  assert.equal(IMAGE_TOOL_GUIDES.create.preview, undefined);
+});
+
+test('guidesByHref keys guides by the address their tab links to', () => {
+  const byHref = guidesByHref(IMAGE_BASE, IMAGE_TOOL_GUIDES);
+  assert.equal(byHref['/image'], IMAGE_TOOL_GUIDES['']);
+  assert.equal(byHref['/image/face-swap'], IMAGE_TOOL_GUIDES['face-swap']);
+  assert.equal(Object.keys(byHref).length, IMAGE_TOOLS.length);
+});
