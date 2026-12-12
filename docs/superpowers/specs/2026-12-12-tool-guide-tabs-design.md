@@ -15,7 +15,6 @@ Before someone creates anything in the Image workspace, they should be able to s
 
 ## Non-goals
 
-- The Video workspace's tabs (same tab bar component; they keep the plain look until asked).
 - Reference input storage, a shared references tray, or remembering a tool's inputs across tabs (discussed, not chosen).
 - Producing the missing example pictures or any clips: placeholders ship, clip support ships with no clips, and the list of needed pictures and suggested clips is handed over. The person adds clips one at a time; each appears once its file is in place and its guide names it.
 
@@ -50,3 +49,7 @@ The person approved option 3 with the tab card first.
 ## Left to the builder
 
 Exact spacing, the hover delay (around 300 ms), card width, and the wording of each guide entry within the rules above.
+
+## Addendum: Video workspace (same day)
+
+The person asked for the same on the Video tabs. Video gets one guide per tool (`VIDEO_TOOL_GUIDES`), the same tab cards, a guide strip above each tool page (mounted by the Video frame, since video tools are pages, not panels), and Video Home's cards built from the guides. Elements to Video carries a "isn't connected yet" note (its Create button does nothing). Video Home's old Image to Video description ("voice-driven lip movement") was wrong and is replaced by the guide's. No video tool has an example picture yet; all show their icon until pictures or clips are added.

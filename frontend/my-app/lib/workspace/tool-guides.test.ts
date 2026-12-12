@@ -3,14 +3,25 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { IMAGE_BASE, IMAGE_TOOLS } from './image-tools.ts';
-import { IMAGE_TOOL_GUIDES, guidesByHref, shouldPlayClip } from './tool-guides.ts';
+import { VIDEO_BASE, VIDEO_TOOLS } from './video-tools.ts';
+import { IMAGE_TOOL_GUIDES, VIDEO_TOOL_GUIDES, guidesByHref, shouldPlayClip } from './tool-guides.ts';
+
+/** Every guide in both workspaces, named "Image/<slug>" or "Video/<slug>". */
+const ALL_GUIDES = [
+  ...Object.entries(IMAGE_TOOL_GUIDES).map(([slug, guide]) => [`Image/${slug}`, guide] as const),
+  ...Object.entries(VIDEO_TOOL_GUIDES).map(([slug, guide]) => [`Video/${slug}`, guide] as const),
+];
 
 test('one guide per Image tool, and none for tools that do not exist', () => {
   assert.deepEqual(Object.keys(IMAGE_TOOL_GUIDES).sort(), IMAGE_TOOLS.map((t) => t.slug).sort());
 });
 
+test('one guide per Video tool, and none for tools that do not exist', () => {
+  assert.deepEqual(Object.keys(VIDEO_TOOL_GUIDES).sort(), VIDEO_TOOLS.map((t) => t.slug).sort());
+});
+
 test('every guide has a short summary, something needed, an output and one to three tips', () => {
-  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+  for (const [slug, guide] of ALL_GUIDES) {
     assert.ok(guide.summary.length > 0 && guide.summary.length <= 100, `summary of "${slug}"`);
     assert.ok(guide.needs.length >= 1, `needs of "${slug}"`);
     assert.ok(guide.gives.length > 0, `gives of "${slug}"`);
@@ -19,7 +30,7 @@ test('every guide has a short summary, something needed, an output and one to th
 });
 
 test('example pictures live under /images/tools/ and exist on disk', () => {
-  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+  for (const [slug, guide] of ALL_GUIDES) {
     for (const src of [guide.example?.after, guide.example?.before].filter(Boolean) as string[]) {
       assert.ok(src.startsWith('/images/tools/'), `${slug}: ${src}`);
       assert.ok(existsSync(join('public', src)), `${slug}: ${src} is missing from public/`);
@@ -28,7 +39,7 @@ test('example pictures live under /images/tools/ and exist on disk', () => {
 });
 
 test('clips live under /videos/tools/, are MP4 and exist on disk', () => {
-  for (const [slug, guide] of Object.entries(IMAGE_TOOL_GUIDES)) {
+  for (const [slug, guide] of ALL_GUIDES) {
     const clip = guide.example?.clip;
     if (!clip) continue;
     assert.ok(clip.startsWith('/videos/tools/') && clip.endsWith('.mp4'), `${slug}: ${clip}`);
@@ -70,4 +81,24 @@ test('Multiple Angle does not promise that the 3D angle controls change the resu
   const guide = IMAGE_TOOL_GUIDES['multiple-angle'];
   assert.doesNotMatch(guide.tips.join(' '), /3D preview/);
   assert.match(guide.preview ?? '', /angle controls aren't connected yet/);
+});
+
+test('Elements to Video says it is not connected yet; the working video tools do not', () => {
+  assert.match(VIDEO_TOOL_GUIDES['elements-to-video'].preview ?? '', /isn't connected yet/);
+  for (const slug of ['text-to-video', 'image-to-video', 'video-to-video']) {
+    assert.equal(VIDEO_TOOL_GUIDES[slug].preview, undefined, slug);
+  }
+});
+
+test('Image to Video asks for a start frame and a prompt, not speech', () => {
+  const guide = VIDEO_TOOL_GUIDES['image-to-video'];
+  assert.match(guide.needs.join(' '), /start frame/i);
+  assert.match(guide.needs.join(' '), /prompt/i);
+  assert.doesNotMatch(`${guide.summary} ${guide.needs.join(' ')}`, /\b(lip|voice|speech)\b/i);
+});
+
+test('video guides are keyed by the address their tab links to', () => {
+  const byHref = guidesByHref(VIDEO_BASE, VIDEO_TOOL_GUIDES);
+  assert.equal(byHref['/video'], VIDEO_TOOL_GUIDES['']);
+  assert.equal(byHref['/video/video-to-video'], VIDEO_TOOL_GUIDES['video-to-video']);
 });

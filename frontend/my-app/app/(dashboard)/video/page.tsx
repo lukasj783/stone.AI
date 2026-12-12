@@ -2,16 +2,27 @@
 import React from 'react';
 import Link from 'next/link';
 import ActionCard from '@/components/ui/ActionCard';
-import { Video, Type, Image as LucideImage, Layers, Sparkles, Wand2, Play } from 'lucide-react';
+import { Info, Sparkles, Wand2, Play } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { GUIDE_ICONS } from '@/components/workspace/GuideExample';
+import { VIDEO_BASE, VIDEO_TOOLS } from '@/lib/workspace/video-tools';
+import { toolHref } from '@/lib/workspace/resolve-tool';
+import { VIDEO_TOOL_GUIDES } from '@/lib/workspace/tool-guides';
+
+/** The tool cards, in this order; names, wording and icons come from the tools and their guides. */
+const VIDEO_CARDS = [
+  { slug: 'text-to-video', color: 'text-blue-500', isPopular: true },
+  { slug: 'image-to-video', color: 'text-purple-500' },
+  { slug: 'elements-to-video', color: 'text-orange-500' },
+  { slug: 'video-to-video', color: 'text-emerald-500' },
+].map((card) => {
+  const tool = VIDEO_TOOLS.find((entry) => entry.slug === card.slug);
+  const guide = VIDEO_TOOL_GUIDES[card.slug];
+  if (!tool || !guide) throw new Error(`Video home names unknown tool "${card.slug}"`);
+  return { ...card, title: tool.label, guide, href: toolHref(VIDEO_BASE, card.slug) };
+});
 
 export default function VideoSection() {
-  const videoTools = [
-    { title: "Text to Video", desc: "Generate motion-driven scenes from natural language prompts.", icon: Type, color: "text-blue-500", isPopular: true, href: "/video/text-to-video" },
-    { title: "Image to Video", desc: "Animate portraits and images with voice-driven lip movement.", icon: LucideImage, color: "text-purple-500", href: "/video/image-to-video" },
-    { title: "Elements to Video", desc: "Combine elements and text to create dynamic scenes.", icon: Layers, color: "text-orange-500", href: "/video/elements-to-video" },
-    { title: "Motion-Transfer & Lipsync", desc: "Transform existing footage with motion control and lipsync workflows.", icon: Video, color: "text-emerald-500", href: "/video/video-to-video" },
-  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -31,16 +42,30 @@ export default function VideoSection() {
           </header>
 
           <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {videoTools.map((tool, idx) => (
+            {VIDEO_CARDS.map((tool, idx) => (
               <motion.div
-                key={tool.title}
+                key={tool.slug}
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.1 }}
+                className="space-y-2"
               >
-                <Link href={tool.href}>
-                  <ActionCard {...tool} className="h-44 px-7 py-6 cursor-pointer" />
+                <Link href={tool.href} className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-purple-500">
+                  <ActionCard
+                    title={tool.title}
+                    desc={tool.guide.summary}
+                    icon={GUIDE_ICONS[tool.guide.icon]}
+                    color={tool.color}
+                    isPopular={tool.isPopular}
+                    className="h-44 px-7 py-6 cursor-pointer"
+                  />
                 </Link>
+                {tool.guide.preview && (
+                  <p className="flex gap-1.5 px-2 text-[11px] leading-snug text-amber-300/90">
+                    <Info size={12} className="mt-px shrink-0" aria-hidden />
+                    {tool.guide.preview}
+                  </p>
+                )}
               </motion.div>
             ))}
           </section>

@@ -6,11 +6,15 @@ import {
   Brush,
   Camera,
   House,
+  Image as ImageIcon,
+  Layers,
   MessageSquare,
   RefreshCw,
   Scaling,
   Sparkles,
+  Type,
   UserRound,
+  Video,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -27,6 +31,10 @@ export const GUIDE_ICONS: Record<GuideIcon, LucideIcon> = {
   upscale: Scaling,
   character: UserRound,
   train: BrainCircuit,
+  'text-to-video': Type,
+  'image-to-video': ImageIcon,
+  'elements-to-video': Layers,
+  'video-to-video': Video,
 };
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';

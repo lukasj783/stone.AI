@@ -10,7 +10,11 @@ export type GuideIcon =
   | 'multiple-angle'
   | 'upscale'
   | 'character'
-  | 'train';
+  | 'train'
+  | 'text-to-video'
+  | 'image-to-video'
+  | 'elements-to-video'
+  | 'video-to-video';
 
 /** A guide's example: a picture, and optionally a before picture and a short looping clip. */
 export interface GuideExampleMedia {
@@ -115,6 +119,55 @@ export const IMAGE_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
     gives: 'A model trained on your images',
     tips: ['Use images with the same subject in varied poses and light.'],
     preview: "Training isn't connected yet.",
+  },
+};
+
+/** One guide per Video tool, keyed by slug ('' is Video Home). Same rules as the Image guides. */
+export const VIDEO_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
+  '': {
+    icon: 'home',
+    summary: 'Start here: every Video tool in one place.',
+    needs: ['Nothing yet: pick a tool to begin'],
+    gives: 'Shortcuts to each video tool',
+    tips: ['Hover a tab to see what that tool needs before you open it.'],
+  },
+  'text-to-video': {
+    icon: 'text-to-video',
+    summary: 'Make a video clip from a written description.',
+    needs: ['A prompt describing the scene', 'Optional: reference images, clips or audio, where the model takes them'],
+    gives: 'One video clip at the length and size you choose',
+    tips: [
+      'Describe the motion and the camera, not only the scene.',
+      'One clear action per clip gives steadier results.',
+    ],
+  },
+  'image-to-video': {
+    icon: 'image-to-video',
+    summary: 'Bring a still image to life as a video clip.',
+    needs: ['A start frame (JPG, PNG or WEBP)', 'A prompt describing the motion', 'Optional: an end frame'],
+    gives: 'One video clip that starts from your image',
+    tips: [
+      'Describe what moves and how; the image already sets the look.',
+      'Add an end frame to control where the clip lands.',
+    ],
+  },
+  'elements-to-video': {
+    icon: 'elements-to-video',
+    summary: 'Combine graphics, stickers and shapes into a video scene.',
+    needs: ['Elements placed on the canvas'],
+    gives: 'A video built from your elements',
+    tips: ['A few well-placed elements read more clearly than many.'],
+    preview: "Elements to Video isn't connected yet.",
+  },
+  'video-to-video': {
+    icon: 'video-to-video',
+    summary: 'Move an image with the motion of a video, or sync a face to speech.',
+    needs: ['Motion Transfer: a source image and a reference video', 'Lip Sync: an avatar image and speech audio'],
+    gives: 'One video clip',
+    tips: [
+      'Pick a reference video whose framing matches your image.',
+      'Clean speech without music gives the best lip sync.',
+    ],
   },
 };
 
