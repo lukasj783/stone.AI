@@ -2,8 +2,8 @@
 
 import { useId } from 'react';
 import type { ComponentType, JSX, SVGProps } from 'react';
-import { Check, Cpu, Images, Server } from 'lucide-react';
-import { ByteDanceLogo, GoogleLogo, OpenAILogo, WaveSpeedLogo } from '@/components/brand/BrandLogos';
+import { Check, Cpu, Images } from 'lucide-react';
+import { ByteDanceLogo, GoogleLogo, OpenAILogo, ReplicateLogo, WaveSpeedLogo } from '@/components/brand/BrandLogos';
 import { AlibabaLogo } from '@/components/brand/VideoMakerLogos';
 import { RichCombobox, type RichComboboxGroup } from '@/components/ui/RichCombobox';
 import { cn } from '@/lib/utils';
@@ -25,10 +25,10 @@ const MAKER_LOGOS: Record<string, Logo> = {
   Qwen: AlibabaLogo,
 };
 
-/** WaveSpeed has a logo; Replicate is shown with a generic server icon. */
+/** The APIs that run the models. */
 const PROVIDER_LOGOS: Record<ImageProvider, Logo> = {
   wavespeed: WaveSpeedLogo,
-  replicate: Server,
+  replicate: ReplicateLogo,
 };
 
 function MakerTile({ maker, size = 'md' }: { maker: string; size?: 'sm' | 'md' }): JSX.Element {
