@@ -55,12 +55,14 @@ export function HighlightTextarea({
       {/* Backdrop for highlights */}
       <div
         ref={backdropRef}
-        className="absolute inset-0 pointer-events-none wrap-break-words whitespace-pre-wrap overflow-hidden"
+        className="absolute inset-0 pointer-events-none wrap-break-word whitespace-pre-wrap overflow-hidden"
         style={{
           padding: '12px 16px 16px 16px', // Matches textarea roughly
           fontFamily: 'inherit',
           fontSize: '0.875rem', // text-sm
-          lineHeight: '1.25rem'
+          lineHeight: '1.25rem',
+          // Same gutter as the textarea, so both wrap lines at the same width once it scrolls.
+          scrollbarGutter: 'stable',
         }}
         aria-hidden="true"
       >
@@ -79,7 +81,9 @@ export function HighlightTextarea({
         onScroll={handleScroll}
         className="w-full h-full bg-transparent text-transparent caret-zinc-200 placeholder:text-zinc-600 text-sm px-4 pt-3 pb-4 resize-none focus:outline-none relative z-10"
         style={{
-          fontFamily: 'inherit'
+          fontFamily: 'inherit',
+          // A scrollbar appearing would narrow only the textarea and misalign the visible text.
+          scrollbarGutter: 'stable',
         }}
         {...textareaProps}
       />
