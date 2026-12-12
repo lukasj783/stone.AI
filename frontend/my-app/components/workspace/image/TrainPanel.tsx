@@ -1,6 +1,5 @@
 "use client";
 import { useState } from 'react';
-import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
   Upload,
   User,
@@ -62,17 +61,13 @@ const myModels = [
   { id: 2, name: 'Portrait Model', type: 'Face', status: 'Training', thumbnail: 'from-blue-900 to-cyan-900', date: 'Just now' },
 ];
 
-export default function TrainModelPage() {
-  
-  
+export default function TrainPanel() {
   const [selectedType, setSelectedType] = useState('style');
   const [activeTab, setActiveTab] = useState<'myModels' | 'community'>('myModels');
   const [uploadedImages, setUploadedImages] = useState(0);
 
   return (
     <div className="flex flex-col gap-5">
-        <ImageTabs />
-
         {/* Main Content Area */}
         <div className="flex-1 min-w-0">
           

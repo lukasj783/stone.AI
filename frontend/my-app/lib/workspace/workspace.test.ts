@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_TOOLS } from './image-tools.ts';
+import { IMAGE_BASE, IMAGE_TOOLS } from './image-tools.ts';
 import { IMAGE_PANEL_LOADERS } from './image-panels.ts';
-import { resolveTool, toolHref } from './resolve-tool.ts';
+import { fullLayoutHrefs, resolveTool, toolHref } from './resolve-tool.ts';
 
 test('menu order matches the current Image menu', () => {
   assert.deepEqual(IMAGE_TOOLS.map((t) => t.label), [
@@ -14,24 +14,31 @@ test('menu order matches the current Image menu', () => {
   ]);
 });
 
-test('known slugs resolve', () => {
+test('every Image tool is served by the workspace route', () => {
   assert.equal(resolveTool(IMAGE_TOOLS, undefined)?.slug, '');
   assert.equal(resolveTool(IMAGE_TOOLS, [])?.slug, '');
-  assert.equal(resolveTool(IMAGE_TOOLS, ['face-swap'])?.slug, 'face-swap');
-  assert.equal(resolveTool(IMAGE_TOOLS, ['upscale'])?.slug, 'upscale');
-  assert.equal(resolveTool(IMAGE_TOOLS, ['create'])?.slug, 'create');
-  assert.equal(resolveTool(IMAGE_TOOLS, ['multiple-angle'])?.slug, 'multiple-angle');
+  for (const { slug } of IMAGE_TOOLS.filter((t) => t.slug)) {
+    assert.equal(resolveTool(IMAGE_TOOLS, [slug])?.slug, slug);
+  }
 });
 
-test('unknown slug, extra segment and tools without a panel resolve to null', () => {
+test('unknown slug and extra segment resolve to null', () => {
   assert.equal(resolveTool(IMAGE_TOOLS, ['nope']), null);
   assert.equal(resolveTool(IMAGE_TOOLS, ['face-swap', 'extra']), null);
-  assert.equal(resolveTool(IMAGE_TOOLS, ['chat']), null); // not moved yet
+});
+
+test('a tool without a panel resolves to null', () => {
+  const tools = [{ slug: 'later', label: 'Later', layout: 'panel', hasPanel: false }] as const;
+  assert.equal(resolveTool(tools, ['later']), null);
 });
 
 test('toolHref', () => {
   assert.equal(toolHref('/image', ''), '/image');
   assert.equal(toolHref('/image', 'face-swap'), '/image/face-swap');
+});
+
+test('Edit and Character are the full-width Image tools', () => {
+  assert.deepEqual(fullLayoutHrefs(IMAGE_BASE, IMAGE_TOOLS), ['/image/edit', '/image/character']);
 });
 
 test('every entry with hasPanel has a loader, and no loader lacks an entry', () => {

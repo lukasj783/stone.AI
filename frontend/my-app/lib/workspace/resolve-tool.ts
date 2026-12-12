@@ -14,3 +14,8 @@ export function resolveTool(tools: readonly ToolEntry[], segments: string[] | un
 export function toolHref(base: string, slug: string): string {
   return slug ? `${base}/${slug}` : base;
 }
+
+/** Addresses of the `full` tools, on which the workspace frame hides its tab bar. */
+export function fullLayoutHrefs(base: string, tools: readonly ToolEntry[]): string[] {
+  return tools.filter((t) => t.layout === 'full').map((t) => toolHref(base, t.slug));
+}

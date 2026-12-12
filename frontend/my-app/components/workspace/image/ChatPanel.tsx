@@ -4,7 +4,6 @@ import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
 import { HighlightTextarea } from "@/components/ui/HighlightTextarea";
 import ImagePreviewModal, { type ImagePreview } from "@/components/ui/ImagePreviewModal";
-import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
   ChevronLeft,
   Upload,
@@ -149,7 +148,7 @@ const sizePresetToAspectRatio: Record<string, string> = {
   'Cinematic (2.39:1)': '2.39:1',
 };
 
-export default function ChatToEditPage() {
+export default function ChatPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
 
@@ -313,8 +312,6 @@ export default function ChatToEditPage() {
 
   return (
     <div className="flex flex-col gap-5">
-        <ImageTabs />
-
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col gap-4">
           {/* Header Row */}

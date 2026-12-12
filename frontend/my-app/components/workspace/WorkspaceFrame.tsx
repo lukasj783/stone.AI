@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import WorkspaceTabs from './WorkspaceTabs';
 import { scheduleIdle } from '@/lib/workspace/schedule-idle';
 import type { Tab } from '@/lib/workspace/tabs';
@@ -10,6 +11,8 @@ type WorkspaceFrameProps = {
   tabs: readonly Tab[];
   /** Warms the section's tool panels once the frame is on screen. Pass a stable function: it runs once per identity. */
   preload?: () => void;
+  /** Addresses of `full` tools, which take the whole content area: the tab bar is hidden there. */
+  fullHrefs?: readonly string[];
   children: React.ReactNode;
 };
 
@@ -18,13 +21,19 @@ type WorkspaceFrameProps = {
  * the tab bar. The current tool renders as `children`,
  * full width below it.
  */
-export default function WorkspaceFrame({ label, tabs, preload, children }: WorkspaceFrameProps) {
+export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, children }: WorkspaceFrameProps) {
+  const pathname = usePathname();
+  const isFull = fullHrefs?.includes(pathname) ?? false;
+
   // Warm the other tools while the browser is idle, so switching to them doesn't wait.
   useEffect(() => (preload ? scheduleIdle(preload, window) : undefined), [preload]);
 
   return (
     <div data-workspace-frame className="flex flex-col gap-5">
-      <WorkspaceTabs label={label} tabs={tabs} />
+      {/* Hidden rather than unmounted on full tools, so it stays put when the user switches back. */}
+      <div hidden={isFull}>
+        <WorkspaceTabs label={label} tabs={tabs} />
+      </div>
       <div className="min-w-0">{children}</div>
     </div>
   );

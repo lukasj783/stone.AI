@@ -651,7 +651,7 @@ function CharacterCreatorContent() {
   );
 }
 
-export default function CharacterCreator() {
+export default function CharacterPanel() {
   return (
     <Suspense fallback={<div className="p-8 text-white">Loading Character Creator...</div>}>
       <CharacterCreatorContent />

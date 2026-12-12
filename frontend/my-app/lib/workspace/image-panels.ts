@@ -8,7 +8,11 @@ import type { PanelLoader } from './types';
 export const IMAGE_PANEL_LOADERS: Record<string, PanelLoader> = {
   '': () => import('@/components/workspace/image/HomePanel'),
   create: () => import('@/components/workspace/image/CreatePanel'),
+  edit: () => import('@/components/workspace/image/EditPanel'),
+  chat: () => import('@/components/workspace/image/ChatPanel'),
   'face-swap': () => import('@/components/workspace/image/FaceSwapPanel'),
+  character: () => import('@/components/workspace/image/CharacterPanel'),
   'multiple-angle': () => import('@/components/workspace/image/MultipleAnglePanel'),
   upscale: () => import('@/components/workspace/image/UpscalePanel'),
+  train: () => import('@/components/workspace/image/TrainPanel'),
 };

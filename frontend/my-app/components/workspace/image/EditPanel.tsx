@@ -65,7 +65,7 @@ const createMaskSnapshot = (
   isInverted,
 });
 
-export default function EditPage() {
+export default function EditPanel() {
   const [activeMode, setActiveMode] = useState('select');
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1);
