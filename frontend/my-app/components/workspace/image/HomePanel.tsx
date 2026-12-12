@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import ActionCard from '@/components/ui/ActionCard';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   Camera,
@@ -14,15 +15,23 @@ import { motion } from 'framer-motion';
 import { supabase } from '@/lib/supabaseClient';
 
 // Inline HeroCard Component
-const HeroCard = ({ title, subtitle, buttonText, gradient }: { title: string, subtitle: string, buttonText: string, gradient: string }) => {
+const HeroCard = ({ title, subtitle, buttonText, gradient, image }: { title: string, subtitle: string, buttonText: string, gradient: string, image: string }) => {
   return (
-    <motion.div 
+    <motion.div
       whileHover={{ y: -5, scale: 1.02 }}
       whileTap={{ scale: 0.98 }}
       transition={{ duration: 0.3 }}
       className={`relative overflow-hidden rounded-2xl border border-zinc-800 p-6 flex flex-col justify-end h-64 group cursor-pointer shadow-lg hover:shadow-2xl hover:shadow-purple-500/10 transition-shadow ${gradient}`}
     >
-      <div className="absolute inset-0 bg-black/20 group-hover:bg-black/40 transition-colors duration-300" />
+      <Image
+        src={image}
+        alt=""
+        fill
+        sizes="(min-width: 768px) 33vw, 100vw"
+        className="object-cover transition-transform duration-700 group-hover:scale-105"
+      />
+      {/* Darkens the lower part so the title and button stay readable over the picture. */}
+      <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-black/10 group-hover:via-black/50 transition-colors duration-300" />
       
       {/* Content */}
       <div className="relative z-10 space-y-3">
@@ -51,19 +60,22 @@ export default function HomePanel() {
       title: "Create Image", 
       subtitle: "Generate images from text prompts", 
       buttonText: "Create Now",
-      gradient: "bg-linear-to-br from-purple-900/50 to-indigo-900/50" 
+      gradient: "bg-linear-to-br from-purple-900/50 to-indigo-900/50",
+      image: "/images/tools/create-image.jpg"
     },
-    { 
-      title: "Chat to Edit", 
-      subtitle: "Edit images through natural conversation", 
+    {
+      title: "Chat to Edit",
+      subtitle: "Edit images through natural conversation",
       buttonText: "Edit in Chat",
-      gradient: "bg-linear-to-br from-blue-900/50 to-cyan-900/50"
+      gradient: "bg-linear-to-br from-blue-900/50 to-cyan-900/50",
+      image: "/images/tools/chat-image.jpg"
     },
-    { 
-      title: "Edit Image", 
-      subtitle: "Powerful AI image editing tools", 
+    {
+      title: "Edit Image",
+      subtitle: "Powerful AI image editing tools",
       buttonText: "Edit in Canvas",
-      gradient: "bg-linear-to-br from-pink-900/50 to-rose-900/50"
+      gradient: "bg-linear-to-br from-pink-900/50 to-rose-900/50",
+      image: "/images/tools/edit-image.jpg"
     },
   ];
 
