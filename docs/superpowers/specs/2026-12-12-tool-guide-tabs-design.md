@@ -11,12 +11,13 @@ Before someone creates anything in the Image workspace, they should be able to s
 - The Edit tab's dropdown becomes a wider menu with a small guide card per tool (Edit Image, Chat to Edit, Face Swap, Multiple Angle, Image Upscale).
 - An in-tool guide strip above each panel tool's form, shown until the person hides it; once hidden it stays hidden for that tool on that browser.
 - Home's hero cards and tool list read from the same guide entries.
+- Example clips: each guide may add a short, silent, looping clip next to its picture. The picture is required whenever there is an example: it shows while the clip loads, when it fails, and for people who ask their system to reduce motion. A clip plays only while it can be seen (the tab card is open, the strip or Home card is on screen) and pauses otherwise.
 
 ## Non-goals
 
 - The Video workspace's tabs (same tab bar component; they keep the plain look until asked).
 - Reference input storage, a shared references tray, or remembering a tool's inputs across tabs (discussed, not chosen).
-- Producing the missing example pictures: placeholders ship, and the list of needed pictures is handed over.
+- Producing the missing example pictures or any clips: placeholders ship, clip support ships with no clips, and the list of needed pictures and suggested clips is handed over. The person adds clips one at a time; each appears once its file is in place and its guide names it.
 
 ## Anti-goals
 
@@ -38,6 +39,7 @@ The person approved option 3 with the tab card first.
 - The tab card is supplementary text, not a menu: it is a tooltip (`role="tooltip"`, linked to the tab by `aria-describedby`), opens after a short delay on hover or focus, stays open while the pointer is on it, and closes on Escape or on leaving. The tab link itself still navigates.
 - On touch screens (no hover) the tab card does not open; the in-tool strip carries the guide there.
 - The strip appears on `panel` tools only. `full` tools (Edit Image, Character) take the whole screen and already hide the tab bar; they get no strip. Home gets no strip: Home is the overview.
+- Clips are MP4 (H.264), 16:9, silent, at most about 6 seconds and 1.5 MB, stored in `public/videos/tools/`. The small thumbnails in the Edit menu always show the picture, never a clip.
 - Example pictures: Create, Chat to Edit and Edit Image use the existing `public/images/tools/*.jpg`. The other six tools show an icon placeholder until a picture is added at a path the plan lists.
 
 ## My calls (for the person to check)
