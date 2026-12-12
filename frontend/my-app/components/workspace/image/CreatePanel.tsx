@@ -1,8 +1,6 @@
 "use client";
 import React, { useState } from 'react';
 import {
-  ChevronDown,
-  ChevronLeft,
   Maximize2,
   Search,
   SlidersHorizontal,
@@ -19,14 +17,15 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { generateImage } from '@/lib/api/image-generation';
-import { ImageModel as ApiImageModel } from '@/lib/types/image-generation';
+import type { CreateImageRequest } from '@/lib/types/image-generation';
+import type { ImageModelChoice } from '@/lib/workspace/image-models';
+import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import ImagePreviewModal, { ImagePreview } from '@/components/ui/ImagePreviewModal';
 import {
   ControlsCard,
   FIELD_BOX,
   Field,
   FieldGroup,
-  ModelRow,
   RunButton,
   Segmented,
   SelectField,
@@ -34,116 +33,19 @@ import {
   ToggleRow,
 } from '@/components/workspace/ControlsForm';
 
-type GenerationModel = {
-  id: number;
-  apiModel: ApiImageModel | string;
-  name: string;
-  creator: string;
-  tags: string[];
-  thumbnail: string;
-  provider: 'replicate' | 'wavespeed';
-};
-
-const sampleModels: GenerationModel[] = [
-  {
-    id: 1,
-    apiModel: 'nanobanana',
-    name: 'Nanobanana Pro',
-    creator: 'Google',
-    tags: ['Standard'],
-    thumbnail: 'from-fuchsia-900 via-purple-900 to-indigo-900',
-    provider: 'replicate',
-  },
-  {
-    id: 101,
-    apiModel: 'google/nano-banana-pro/text-to-image-multi',
-    name: 'Nanobanana Multi',
-    creator: 'Google',
-    tags: ['Standard', 'Multi'],
-    thumbnail: 'from-fuchsia-900 via-purple-900 to-indigo-900',
-    provider: 'wavespeed',
-  },
-  {
-    id: 6,
-    apiModel: 'nanobanana2',
-    name: 'Nanobanana 2',
-    creator: 'Google',
-    tags: ['Standard', 'Search'],
-    thumbnail: 'from-yellow-900 via-orange-900 to-amber-900',
-    provider: 'replicate',
-  },
-  {
-    id: 106,
-    apiModel: 'google/nano-banana-2/text-to-image',
-    name: 'Nanobanana 2',
-    creator: 'Google',
-    tags: ['Standard', 'Search'],
-    thumbnail: 'from-yellow-900 via-orange-900 to-amber-900',
-    provider: 'wavespeed',
-  },
-  {
-    id: 107,
-    apiModel: 'google/nano-banana-2.1/text-to-image',
-    name: 'Nanobanana 2.1',
-    creator: 'Google',
-    tags: ['Standard', 'Search'],
-    thumbnail: 'from-amber-900 via-yellow-900 to-lime-900',
-    provider: 'wavespeed',
-  },
-  {
-    id: 2,
-    apiModel: 'seedream45',
-    name: 'Seedream 4.5',
-    creator: 'Byteplus',
-    tags: ['Standard'],
-    thumbnail: 'from-blue-900 via-indigo-900 to-purple-900',
-    provider: 'replicate',
-  },
-  {
-    id: 102,
-    apiModel: 'bytedance/seedream-v4.5',
-    name: 'Seedream 4.5',
-    creator: 'Byteplus',
-    tags: ['Standard'],
-    thumbnail: 'from-blue-900 via-indigo-900 to-purple-900',
-    provider: 'wavespeed',
-  },
-  {
-    id: 103,
-    apiModel: 'bytedance/seedream-v5.0-lite',
-    name: 'Seedream 5 Lite',
-    creator: 'Byteplus',
-    tags: ['Standard', 'Fast'],
-    thumbnail: 'from-indigo-900 via-purple-900 to-pink-900',
-    provider: 'wavespeed',
-  },
-  {
-    id: 3,
-    apiModel: 'qwen',
-    name: 'Qwen Image 2512',
-    creator: 'Qwen',
-    tags: ['Fast', 'High Quality'],
-    thumbnail: 'from-cyan-900 via-teal-900 to-green-900',
-    provider: 'replicate',
-  },
-  {
-    id: 4,
-    apiModel: 'z-image',
-    name: 'Z-Image Turbo',
-    creator: 'Pruna AI',
-    tags: ['Turbo', 'Realistic'],
-    thumbnail: 'from-amber-900 via-orange-900 to-red-900',
-    provider: 'replicate',
-  },
-  {
-    id: 5,
-    apiModel: 'flux-klein',
-    name: 'FLUX.2 [klein] 9B',
-    creator: 'Black Forest Labs',
-    tags: ['Fast', 'Realistic'],
-    thumbnail: 'from-blue-600 via-sky-500 to-cyan-400',
-    provider: 'replicate',
-  },
+// Text-to-image models, in the order the picker lists them; the first is the default.
+const createModels: ImageModelChoice[] = [
+  { id: 'nanobanana', name: 'Nano Banana Pro', maker: 'Google', provider: 'replicate' },
+  { id: 'google/nano-banana-pro/text-to-image-multi', name: 'Nano Banana Pro Multi', maker: 'Google', provider: 'wavespeed' },
+  { id: 'nanobanana2', name: 'Nano Banana 2', maker: 'Google', provider: 'replicate' },
+  { id: 'google/nano-banana-2/text-to-image', name: 'Nano Banana 2', maker: 'Google', provider: 'wavespeed' },
+  { id: 'google/nano-banana-2.1/text-to-image', name: 'Nano Banana 2.1', maker: 'Google', provider: 'wavespeed' },
+  { id: 'seedream45', name: 'Seedream 4.5', maker: 'ByteDance', provider: 'replicate' },
+  { id: 'bytedance/seedream-v4.5', name: 'Seedream 4.5', maker: 'ByteDance', provider: 'wavespeed' },
+  { id: 'bytedance/seedream-v5.0-lite', name: 'Seedream 5.0 Lite', maker: 'ByteDance', provider: 'wavespeed' },
+  { id: 'qwen', name: 'Qwen Image 2512', maker: 'Qwen', provider: 'replicate' },
+  { id: 'z-image', name: 'Z-Image Turbo', maker: 'Pruna AI', provider: 'replicate' },
+  { id: 'flux-klein', name: 'FLUX.2 [klein] 9B', maker: 'Black Forest Labs', provider: 'replicate' },
 ];
 
 // Models that take the resolution picker and the image/web search switches.
@@ -152,9 +54,6 @@ const NANO_BANANA_2_MODELS = new Set([
   'google/nano-banana-2/text-to-image',
   'google/nano-banana-2.1/text-to-image',
 ]);
-
-const modelCategories = ['Standard', 'Fast', 'High Quality', 'Turbo', 'Realistic'];
-const modelTabs = ['Public Models', 'My Trained Models', 'My Characters', 'Character Library'];
 
 const galleryTabs = [
   { label: 'Generation', icon: LayoutTemplate },
@@ -181,10 +80,7 @@ export default function CreatePanel() {
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
   const [promptExpanded, setPromptExpanded] = useState(false);
-  const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
-  const [selectedModelTab, setSelectedModelTab] = useState('Public Models');
-  const [selectedCategory, setSelectedCategory] = useState('Standard');
-  const [selectedModel, setSelectedModel] = useState(sampleModels[0]);
+  const [selectedModel, setSelectedModel] = useState(createModels[0]);
   const [generatedImages, setGeneratedImages] = useState<ImagePreview[]>([]);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [generationError, setGenerationError] = useState('');
@@ -213,15 +109,15 @@ export default function CreatePanel() {
     setGenerationError('');
     setIsGenerating(true);
     try {
-      const payload: any = {
-        model: selectedModel.apiModel,
+      const payload: CreateImageRequest = {
+        model: selectedModel.id,
         provider: selectedModel.provider,
         prompt,
         aspect_ratio: sizePresetToAspectRatio[sizePreset] ?? '1:1',
         num_images: numImages,
       };
 
-      if (NANO_BANANA_2_MODELS.has(selectedModel.apiModel)) {
+      if (NANO_BANANA_2_MODELS.has(selectedModel.id)) {
         payload.resolution = resolution.toLowerCase();
         payload.image_search = true;
         payload.google_search = true;
@@ -282,15 +178,12 @@ export default function CreatePanel() {
             </>
           }
         >
-          <Field label="Model">
-            <ModelRow
-              name={selectedModel.name}
-              creator={selectedModel.creator}
-              provider={selectedModel.provider}
-              thumbnail={selectedModel.thumbnail}
-              onClick={() => setModelSelectorOpen(true)}
-            />
-          </Field>
+          <ImageModelPicker
+            models={createModels}
+            value={selectedModel.id}
+            onChange={(id) => setSelectedModel(createModels.find((model) => model.id === id) ?? createModels[0])}
+            disabled={isGenerating}
+          />
 
           <Field label="Prompt" htmlFor="create-prompt">
             <div className={cn(FIELD_BOX, 'focus-within:border-zinc-600')}>
@@ -592,158 +485,6 @@ export default function CreatePanel() {
                     Done
                   </button>
                 </div>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Model Selection Modal */}
-      <AnimatePresence>
-        {modelSelectorOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setModelSelectorOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          >
-            <motion.div
-              initial={{ y: 20, scale: 0.97 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: 20, scale: 0.97 }}
-              transition={{ duration: 0.2 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-6xl h-[85vh] rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl flex flex-col overflow-hidden"
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-900 shrink-0">
-                <button
-                  onClick={() => setModelSelectorOpen(false)}
-                  className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors"
-                >
-                  <ChevronLeft size={16} />
-                  <span className="text-sm font-semibold">Back</span>
-                </button>
-                <button
-                  title="Close"
-                  aria-label="Close"
-                  onClick={() => setModelSelectorOpen(false)}
-                  className="text-zinc-500 hover:text-zinc-200 text-xl"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* Tabs */}
-              <div className="flex items-center gap-1 px-6 pt-4 border-b border-zinc-900 shrink-0 overflow-x-auto scrollbar-none">
-                {modelTabs.map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setSelectedModelTab(tab)}
-                    className={cn(
-                      'px-4 py-2.5 text-sm font-semibold whitespace-nowrap border-b-2 transition-all',
-                      selectedModelTab === tab
-                        ? 'border-white text-white'
-                        : 'border-transparent text-zinc-500 hover:text-zinc-300'
-                    )}
-                  >
-                    {tab}
-                  </button>
-                ))}
-              </div>
-
-              {/* Search & Categories */}
-              <div className="px-6 py-4 space-y-4 border-b border-zinc-900 shrink-0">
-                <div className="relative max-w-md">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    type="text"
-                    placeholder="Search All Models"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2.5 pl-10 pr-4 text-sm text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs text-zinc-500 font-semibold">Category:</span>
-                  {modelCategories.map((cat) => (
-                    <button
-                      key={cat}
-                      onClick={() => setSelectedCategory(cat)}
-                      className={cn(
-                        'px-3 py-1 rounded-full text-xs font-semibold transition-colors',
-                        selectedCategory === cat
-                          ? 'bg-zinc-700 text-white'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                      )}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Models Grid */}
-              <div className="flex-1 overflow-y-auto px-6 py-4">
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {sampleModels
-                    .filter((model) =>
-                      selectedCategory === 'Standard'
-                        ? true
-                        : model.tags.includes(selectedCategory)
-                    )
-                    .map((model) => (
-                      <motion.div
-                        key={model.id}
-                        whileHover={{ y: -4 }}
-                        onClick={() => {
-                          setSelectedModel(model);
-                          setModelSelectorOpen(false);
-                        }}
-                        className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden hover:border-zinc-700 transition-all"
-                      >
-                        <div
-                          className={cn(
-                            'aspect-4/3 bg-linear-to-br',
-                            model.thumbnail,
-                            'flex items-center justify-center relative'
-                          )}
-                        >
-                          <ImageIcon size={32} className="text-white/20" />
-                          <div className="absolute top-2 left-2 flex gap-1">
-                            {model.tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="bg-black/60 backdrop-blur-sm text-white text-[9px] font-bold px-2 py-0.5 rounded"
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                          <button title="View details" aria-label="View details" className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/60 backdrop-blur-sm text-white opacity-0 group-hover:opacity-100 transition-opacity">
-                            <FolderOpen size={14} />
-                          </button>
-                        </div>
-                        <div className="p-3 space-y-1">
-                          <h3 className="text-sm font-bold text-white truncate">{model.name}</h3>
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <p className="text-xs text-zinc-500 truncate">{model.creator}</p>
-                            <span className={cn("text-[9px] font-bold px-1.5 py-0.5 flex items-center justify-center rounded-sm uppercase tracking-wider shrink-0", model.provider === 'wavespeed' ? "bg-cyan-900/50 text-cyan-400" : "bg-purple-900/50 text-purple-400")}>{model.provider}</span>
-                          </div>
-                        </div>
-                      </motion.div>
-                    ))}
-                </div>
-
-                {sampleModels.filter((model) =>
-                  selectedCategory === 'Standard' ? true : model.tags.includes(selectedCategory)
-                ).length === 0 && (
-                  <div className="flex flex-col items-center justify-center py-20 text-zinc-600">
-                    <ImageIcon size={48} strokeWidth={1} className="mb-4" />
-                    <p className="text-base font-semibold">No models found</p>
-                    <p className="text-sm mt-1">Try selecting a different category.</p>
-                  </div>
-                )}
               </div>
             </motion.div>
           </motion.div>
