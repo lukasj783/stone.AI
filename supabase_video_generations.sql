@@ -1,6 +1,10 @@
--- Apply this SQL in your Supabase SQL Editor:
+-- Apply this SQL in your Supabase SQL Editor. Safe to run more than once.
+--
+-- One row per finished video. The backend writes and deletes rows with the
+-- service-role key, which bypasses Row Level Security; the frontend only reads
+-- them (Assets page, Image to Video history) with the public key.
 
-CREATE TABLE video_generations (
+CREATE TABLE IF NOT EXISTS video_generations (
     id SERIAL PRIMARY KEY,
     generation_type TEXT,
     model TEXT,
@@ -12,8 +16,10 @@ CREATE TABLE video_generations (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Note: Depending on your RLS (Row Level Security) settings, you may need to allow public viewing/inserting
--- (if you do not authenticate users yet):
--- ALTER TABLE video_generations ENABLE ROW LEVEL SECURITY;
--- create policy "public select" on video_generations for select using (true);
--- create policy "public insert" on video_generations for insert with check (true);
+-- Anyone may read; only the backend may add, change or delete rows.
+ALTER TABLE video_generations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "public select" ON video_generations;
+DROP POLICY IF EXISTS "public insert" ON video_generations;
+CREATE POLICY "public select" ON video_generations FOR SELECT USING (true);
+
+NOTIFY pgrst, 'reload schema';

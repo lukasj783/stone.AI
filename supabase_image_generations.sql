@@ -1,6 +1,10 @@
--- Apply this SQL in your Supabase SQL Editor:
+-- Apply this SQL in your Supabase SQL Editor. Safe to run more than once.
+--
+-- One row per image generation. The backend adds, updates and deletes rows
+-- with the service-role key, which bypasses Row Level Security; the frontend
+-- only reads them (Assets page, Image home) with the public key.
 
-CREATE TABLE image_generations (
+CREATE TABLE IF NOT EXISTS image_generations (
     id SERIAL PRIMARY KEY,
     model TEXT,
     prompt TEXT,
@@ -12,8 +16,10 @@ CREATE TABLE image_generations (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Note: Depending on your RLS (Row Level Security) settings, you may need to allow public viewing/inserting
--- (if you do not authenticate users yet):
--- ALTER TABLE image_generations ENABLE ROW LEVEL SECURITY;
--- create policy "public select" on image_generations for select using (true);
--- create policy "public insert" on image_generations for insert with check (true);
+-- Anyone may read; only the backend may add, change or delete rows.
+ALTER TABLE image_generations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "public select" ON image_generations;
+DROP POLICY IF EXISTS "public insert" ON image_generations;
+CREATE POLICY "public select" ON image_generations FOR SELECT USING (true);
+
+NOTIFY pgrst, 'reload schema';
