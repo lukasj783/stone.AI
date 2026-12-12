@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from 'react';
 import ActionCard from '@/components/ui/ActionCard';
-import { BookOpen, Video, Image as LucideImage, UserCircle, Music, PlayCircle, Sparkles, Wand2, History, Users } from 'lucide-react';
+import { BookOpen, Video, Image as LucideImage, UserCircle, Music, PlayCircle, Sparkles, Wand2, History } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
