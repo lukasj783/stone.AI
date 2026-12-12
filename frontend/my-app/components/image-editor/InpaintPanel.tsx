@@ -7,35 +7,24 @@ import {
   Loader2,
   Sparkles,
   Upload,
-  X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { generateInpaintImage } from '@/lib/api/image-generation';
 import { cn } from '@/lib/utils';
 import type { InpaintModel } from '@/lib/types/image-generation';
 import type { InpaintExportResult } from '@/lib/types/layers.types';
+import type { ImageModelChoice } from '@/lib/workspace/image-models';
+import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import {
   ControlsSidebar,
   FIELD_BOX,
   Field,
   FieldGroup,
-  ModelRow,
   RunButton,
   Segmented,
   SelectField,
   Stepper,
 } from '@/components/workspace/ControlsForm';
-
-type GenerationModel = {
-  id: number;
-  apiModel: InpaintModel;
-  name: string;
-  creator: string;
-  tags: string[];
-  thumbnail: string;
-  description: string;
-};
 
 interface InpaintPanelProps {
   imageSrc: string | null;
@@ -47,25 +36,9 @@ interface InpaintPanelProps {
   onExportInpaintInputs: () => Promise<InpaintExportResult | null>;
 }
 
-const inpaintModels: GenerationModel[] = [
-  {
-    id: 1,
-    apiModel: 'wavespeed-ai/flux-fill-dev',
-    name: 'FLUX Fill Dev',
-    creator: 'Black Forest Labs',
-    tags: ['Precise', 'Mask'],
-    thumbnail: 'from-cyan-800 via-blue-700 to-emerald-600',
-    description: 'Best for strict brush-mask edits.',
-  },
-  {
-    id: 2,
-    apiModel: 'google/nano-banana-pro/edit',
-    name: 'Nano Banana Pro',
-    creator: 'Google',
-    tags: ['Semantic', 'Pro'],
-    thumbnail: 'from-yellow-800 via-orange-700 to-fuchsia-700',
-    description: 'Best for high-quality guided edits.',
-  },
+const inpaintModels: ImageModelChoice<InpaintModel>[] = [
+  { id: 'wavespeed-ai/flux-fill-dev', name: 'FLUX Fill Dev', maker: 'Black Forest Labs', provider: 'wavespeed' },
+  { id: 'google/nano-banana-pro/edit', name: 'Nano Banana Pro', maker: 'Google', provider: 'wavespeed' },
 ];
 
 const sizePresets = [
@@ -97,8 +70,7 @@ export default function InpaintPanel({
 }: InpaintPanelProps) {
   const baseImageInputRef = useRef<HTMLInputElement>(null);
   const [prompt, setPrompt] = useState('');
-  const [selectedModel, setSelectedModel] = useState<GenerationModel>(defaultModel);
-  const [isModelSelectorOpen, setIsModelSelectorOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState(defaultModel);
   const [numImages, setNumImages] = useState(1);
   const [sizePreset, setSizePreset] = useState('Square (1:1)');
   const [resolution, setResolution] = useState('1K');
@@ -140,7 +112,7 @@ export default function InpaintPanel({
       }
 
       const formData = new FormData();
-      formData.append('model', selectedModel.apiModel);
+      formData.append('model', selectedModel.id);
       formData.append('prompt', prompt.trim());
       formData.append('base_image', exportResult.baseFile);
       formData.append('mask_image', exportResult.maskFile);
@@ -161,7 +133,6 @@ export default function InpaintPanel({
   };
 
   return (
-    <>
     <ControlsSidebar
       title="Inpaint"
       icon={<Sparkles size={16} className="text-zinc-400" />}
@@ -183,15 +154,12 @@ export default function InpaintPanel({
         </>
       }
     >
-      <Field label="Model">
-        <ModelRow
-          name={selectedModel.name}
-          creator={selectedModel.creator}
-          provider="wavespeed"
-          thumbnail={selectedModel.thumbnail}
-          onClick={() => setIsModelSelectorOpen(true)}
-        />
-      </Field>
+      <ImageModelPicker
+        models={inpaintModels}
+        value={selectedModel.id}
+        onChange={(id) => setSelectedModel(inpaintModels.find((model) => model.id === id) ?? defaultModel)}
+        disabled={isGenerating}
+      />
 
       <Field label="Base image" htmlFor="inpaint-base-image">
         <button
@@ -241,7 +209,7 @@ export default function InpaintPanel({
             <Stepper labelledBy="inpaint-num-images" value={numImages} min={1} max={4} onChange={setNumImages} />
           </Field>
         </div>
-        {selectedModel.apiModel === 'google/nano-banana-pro/edit' && (
+        {selectedModel.id === 'google/nano-banana-pro/edit' && (
           <Field label="Resolution" id="inpaint-resolution">
             <Segmented labelledBy="inpaint-resolution" options={['1K', '2K', '4K']} value={resolution} onChange={setResolution} />
           </Field>
@@ -281,76 +249,5 @@ export default function InpaintPanel({
         </Field>
       </FieldGroup>
     </ControlsSidebar>
-
-      <AnimatePresence>
-        {isModelSelectorOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsModelSelectorOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          >
-            <motion.div
-              initial={{ y: 20, scale: 0.97 }}
-              animate={{ y: 0, scale: 1 }}
-              exit={{ y: 20, scale: 0.97 }}
-              transition={{ duration: 0.2 }}
-              onClick={(event) => event.stopPropagation()}
-              className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl"
-            >
-              <div className="flex items-center justify-between border-b border-zinc-900 px-5 py-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <ImageIcon size={16} className="text-zinc-400" />
-                  Select Inpaint Model
-                </div>
-                <button
-                  type="button"
-                  title="Close"
-                  aria-label="Close model selector"
-                  onClick={() => setIsModelSelectorOpen(false)}
-                  className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="grid gap-4 p-5 sm:grid-cols-2">
-                {inpaintModels.map((model) => (
-                  <button
-                    key={model.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedModel(model);
-                      setIsModelSelectorOpen(false);
-                    }}
-                    className={cn(
-                      'group overflow-hidden rounded-lg border bg-zinc-900 text-left transition-all hover:-translate-y-1 hover:border-zinc-700',
-                      selectedModel.id === model.id ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-zinc-800'
-                    )}
-                  >
-                    <div className={cn('aspect-4/3 bg-linear-to-br flex items-center justify-center relative', model.thumbnail)}>
-                      <ImageIcon size={32} className="text-white/25" />
-                      <div className="absolute left-2 top-2 flex flex-wrap gap-1 pr-2">
-                        {model.tags.map((tag) => (
-                          <span key={tag} className="rounded bg-black/60 px-2 py-0.5 text-[9px] font-bold text-white backdrop-blur-sm">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="space-y-1 p-3">
-                      <h3 className="truncate text-sm font-bold text-white">{model.name}</h3>
-                      <p className="truncate text-xs text-zinc-500">{model.creator}</p>
-                      <p className="text-xs leading-5 text-zinc-400">{model.description}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
   );
 }
