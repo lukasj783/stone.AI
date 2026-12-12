@@ -1,18 +1,16 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- images are local uploads or provider URLs; next/image adds nothing here */
 import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
 import { HighlightTextarea } from "@/components/ui/HighlightTextarea";
-import ImagePreviewModal from "@/components/ui/ImagePreviewModal";
+import ImagePreviewModal, { type ImagePreview } from "@/components/ui/ImagePreviewModal";
 import ImageTabs from '@/components/workspace/image/ImageTabs';
 import {
-  ChevronDown,
   ChevronLeft,
   Upload,
   MessageSquare,
   Image as ImageIcon,
   Search,
-  Clock,
-  SlidersHorizontal,
   Sparkles,
   Plus,
   Info,
@@ -42,18 +40,6 @@ import {
   SelectField,
   Stepper,
 } from '@/components/workspace/ControlsForm';
-
-// Sample style images configuration - rows of styles
-const styleImages = [
-  { id: 'style1', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style1' },
-  { id: 'style2', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style2' },
-  { id: 'style3', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style3' },
-  { id: 'style4', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style4' },
-  { id: 'style5', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style5' },
-  { id: 'style6', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style6' },
-  { id: 'style7', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style7' },
-  { id: 'style8', url: 'https://api.dicebear.com/7.x/avataaars/svg?seed=style8' },
-];
 
 type GenerationModel = {
   id: number;
@@ -174,7 +160,6 @@ export default function ChatToEditPage() {
   const [selectedModelTab, setSelectedModelTab] = useState('Public Models');
   const [selectedCategory, setSelectedCategory] = useState('Standard');
   const [modelSearch, setModelSearch] = useState('');
-  const [stylesOpen, setStylesOpen] = useState(true);
   const [numImages, setNumImages] = useState(1);
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
@@ -187,11 +172,11 @@ export default function ChatToEditPage() {
 
   // Modal Preview states
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewImages, setPreviewImages] = useState<any[]>([]);
+  const [previewImages, setPreviewImages] = useState<ImagePreview[]>([]);
   const [previewIndex, setPreviewIndex] = useState(0);
 
   const openPreview = (type: 'uploaded' | 'generated', index: number) => {
-    let images = [];
+    let images: ImagePreview[] = [];
     if (type === 'uploaded') {
       images = uploadedImages.map((img, i) => ({
         id: `up-${i}`,
@@ -223,7 +208,7 @@ export default function ChatToEditPage() {
         return;
       }
 
-      validFiles.forEach((file, index) => {
+      validFiles.forEach((file) => {
         const reader = new FileReader();
         reader.onload = (e) => {
           setUploadedImages(prev => {
@@ -235,12 +220,6 @@ export default function ChatToEditPage() {
         reader.readAsDataURL(file);
       });
     }
-  };
-
-  // Handle style image selection
-  const handleSelectStyleImage = (imageUrl: string) => {
-    setUploadedImages([{ url: imageUrl, file: null, tag: 'image1' }]);
-    setError(null);
   };
 
   // Generate image with backend
@@ -262,7 +241,7 @@ export default function ChatToEditPage() {
           const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
           const filePath = `${fileName}`;
 
-          const { data: uploadData, error: uploadError } = await supabase.storage
+          const { error: uploadError } = await supabase.storage
             .from('user-images')
             .upload(filePath, img.file);
 
