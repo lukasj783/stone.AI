@@ -5,7 +5,6 @@ import {
   Upload,
   Sparkles,
   Box as BoxIcon,
-  Maximize,
   Download,
   StopCircle,
   Camera
@@ -24,6 +23,9 @@ import {
 import { generateMultipleAngle } from '@/lib/api/image-generation';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
+import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
+import { ResultTile } from '@/components/workspace/image/ResultTile';
+import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
 
 const ThreeScene = dynamic(() => import('./ThreeScene'), { ssr: false });
 
@@ -39,6 +41,13 @@ export default function MultipleAnglePanel() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
   const [results, setResults] = useState<string[]>([]);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const saveResult = (url: string, index: number) =>
+    downloadImage(url, downloadFileName({ tool: 'multiple-angle', url, index }));
+  const saveAll = async () => {
+    // One after another, so the browser treats them as separate downloads.
+    for (const [index, url] of results.entries()) await saveResult(url, index);
+  };
   const [errorMsg, setErrorMsg] = useState('');
 
   // An image sent from another tool becomes the reference image.
@@ -283,18 +292,20 @@ export default function MultipleAnglePanel() {
                 <div className="w-full">
                   <div className="flex justify-between items-center mb-4">
                     <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-widest">Generated Results ({results.length})</span>
-                    <button className="text-purple-400 hover:text-purple-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1">
+                    <button type="button" onClick={() => void saveAll()} className="text-purple-400 hover:text-purple-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1">
                       <Download size={14} /> Save All
                     </button>
                   </div>
                   <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-none">
                     {results.map((url, idx) => (
-                      <div key={idx} className="w-24 h-24 shrink-0 rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden relative group">
-                        <img src={url} alt={`Generated angle ${idx + 1}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer">
-                          <Maximize className="text-white bg-black/50 p-1.5 rounded-full" size={24} />
-                        </div>
-                      </div>
+                      <ResultTile
+                        key={`${url}-${idx}`}
+                        url={url}
+                        alt={`Generated angle ${idx + 1}`}
+                        onOpen={() => setViewerIndex(idx)}
+                        onDownload={() => void saveResult(url, idx)}
+                        className="h-32 shrink-0"
+                      />
                     ))}
                   </div>
                 </div>
@@ -302,6 +313,22 @@ export default function MultipleAnglePanel() {
             </div>
           ) : null}
         </div>
+
+        <ImagePreviewModal
+          isOpen={viewerIndex !== null}
+          onClose={() => setViewerIndex(null)}
+          images={results.map((url, idx) => ({
+            id: `angle-${idx}`,
+            url,
+            prompt: prompt || 'Multiple angles of the uploaded image',
+            model: 'Multiple Angle',
+            beforeUrl: uploadedImage ?? undefined,
+          }))}
+          selectedIndex={viewerIndex ?? 0}
+          onNavigate={setViewerIndex}
+          showToolActions
+          tool="multiple-angle"
+        />
       </div>
   );
 }

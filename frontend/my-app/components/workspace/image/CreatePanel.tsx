@@ -18,7 +18,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { generateImage } from '@/lib/api/image-generation';
 import type { CreateImageRequest } from '@/lib/types/image-generation';
-import type { ImageModelChoice } from '@/lib/workspace/image-models';
+import { providerName, type ImageModelChoice } from '@/lib/workspace/image-models';
+import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
+import { ResultSkeleton, ResultTile, ResultsEmpty } from '@/components/workspace/image/ResultTile';
 import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import ImagePreviewModal, { ImagePreview } from '@/components/ui/ImagePreviewModal';
 import {
@@ -131,9 +133,8 @@ export default function CreatePanel() {
         url,
         prompt,
         model: selectedModel.name,
+        provider: providerName(selectedModel.provider),
         aspect_ratio: sizePreset,
-        width: 0, // Placeholder
-        height: 0 // Placeholder
       }));
 
       setGeneratedImages(newImages);
@@ -312,57 +313,33 @@ export default function CreatePanel() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.2 }}
-                className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
+                className="grid grid-cols-1 items-start md:grid-cols-2 xl:grid-cols-3 gap-5"
               >
                 {generatedImages.length > 0
                   ? generatedImages.map((image, index) => (
-                      <motion.div
+                      <ResultTile
                         key={`${image.id}-${index}`}
-                        whileHover={{ scale: 1.03, zIndex: 10 }}
-                        className="aspect-square rounded-xl bg-zinc-900 cursor-pointer overflow-hidden group relative border border-zinc-800/50"
-                        onClick={() => setPreviewIndex(index)}
-                      >
-                        <img
-                          src={image.url}
-                          alt={`Generated image ${index + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-2 gap-1">
-                          <button
-                            title="Save image"
-                            aria-label="Save image"
-                            className="text-zinc-300 hover:text-white transition-colors p-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              // handleSave logic here
-                            }}
-                          >
-                            <Star size={14} />
-                          </button>
-                        </div>
-                      </motion.div>
+                        url={image.url}
+                        alt={`Generated image ${index + 1}`}
+                        ratio={image.aspect_ratio}
+                        onOpen={() => setPreviewIndex(index)}
+                        onDownload={() => void downloadImage(image.url, downloadFileName({ tool: 'create', model: image.model, url: image.url, index }))}
+                      />
                     ))
                   : !isGenerating && (
-                      <div className="col-span-full flex flex-col items-center justify-center py-16 text-zinc-600 border border-zinc-800 rounded-xl bg-zinc-900/30">
-                        <ImageIcon size={36} strokeWidth={1.5} className="mb-3" />
-                        <p className="text-sm font-semibold">No generated images yet</p>
-                        <p className="text-xs mt-1">Create an image to see results here.</p>
+                      <div className="col-span-full">
+                        <ResultsEmpty
+                          icon={<ImageIcon size={36} strokeWidth={1.5} />}
+                          title="No generated images yet"
+                          hint="Create an image to see results here."
+                        />
                       </div>
                     )}
 
-                {/* Loading skeleton if generating */}
+                {/* Placeholders in the requested shape while generating */}
                 {isGenerating &&
                   Array.from({ length: numImages }).map((_, i) => (
-                    <div
-                      key={`skeleton-${i}`}
-                      className="aspect-square rounded-xl bg-zinc-900 border border-zinc-800 animate-pulse flex items-center justify-center"
-                    >
-                      <motion.span
-                        animate={{ rotate: 360 }}
-                        transition={{ repeat: Infinity, duration: 1.2, ease: 'linear' }}
-                        className="inline-block w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full"
-                      />
-                    </div>
+                    <ResultSkeleton key={`skeleton-${i}`} ratio={sizePreset} label={i === 0 ? 'Generating' : undefined} />
                   ))}
               </motion.div>
             )}
@@ -578,6 +555,7 @@ export default function CreatePanel() {
       </AnimatePresence>
 
       <ImagePreviewModal
+        tool="create"
         isOpen={previewIndex !== null}
         onClose={() => setPreviewIndex(null)}
         images={generatedImages}

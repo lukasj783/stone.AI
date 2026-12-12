@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import Image from 'next/image';
 import {
+  Expand,
   Image as ImageIcon,
   Loader2,
   Sparkles,
@@ -15,6 +16,9 @@ import type { InpaintExportResult } from '@/lib/types/layers.types';
 import type { ImageModelChoice } from '@/lib/workspace/image-models';
 import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
+import { aspectRatioValue } from '@/lib/workspace/image-files';
+import { providerName } from '@/lib/workspace/image-models';
 import {
   ControlsSidebar,
   FIELD_BOX,
@@ -76,6 +80,9 @@ export default function InpaintPanel({
   const [resolution, setResolution] = useState('1K');
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | Error>('');
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // What the latest results were made from, for before/after in the viewer.
+  const [resultSource, setResultSource] = useState<{ base: string; prompt: string; model: ImageModelChoice<InpaintModel> } | null>(null);
 
   const canCreate = Boolean(imageSrc && prompt.trim() && hasMask && !isGenerating);
 
@@ -124,6 +131,7 @@ export default function InpaintPanel({
       formData.append('source_height', String(exportResult.height));
 
       const response = await generateInpaintImage(formData);
+      if (imageSrc) setResultSource({ base: imageSrc, prompt, model: selectedModel });
       onResultsGenerated(response.images);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error : 'Inpaint generation failed');
@@ -221,24 +229,39 @@ export default function InpaintPanel({
           {results.length > 0 ? (
             <div className="grid grid-cols-2 gap-2">
               {results.map((url, index) => (
-                <button
+                <div
                   key={`${url}-${index}`}
-                  type="button"
-                  onClick={() => onResultSelect(url)}
-                  className="group relative aspect-square overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 text-left transition-colors hover:border-blue-500"
+                  className="group relative overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 transition-colors hover:border-blue-500"
+                  style={{ aspectRatio: aspectRatioValue(sizePreset) }}
                 >
-                  <Image
-                    src={url}
-                    alt={`Inpaint result ${index + 1}`}
-                    fill
-                    sizes="128px"
-                    className="object-cover"
-                    unoptimized
-                  />
-                  <span className="absolute inset-x-0 bottom-0 bg-black/70 px-2 py-1 text-[10px] font-semibold text-zinc-200 opacity-0 transition-opacity group-hover:opacity-100">
-                    Replace base
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onResultSelect(url)}
+                    aria-label={`Use inpaint result ${index + 1} as the base image`}
+                    className="absolute inset-0 text-left"
+                  >
+                    <Image
+                      src={url}
+                      alt={`Inpaint result ${index + 1}`}
+                      fill
+                      sizes="128px"
+                      className="object-contain"
+                      unoptimized
+                    />
+                    <span className="absolute inset-x-0 bottom-0 bg-black/70 px-2 py-1 text-[10px] font-semibold text-zinc-200 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      Replace base
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewerIndex(index)}
+                    aria-label={`Open inpaint result ${index + 1} full size`}
+                    title="Open"
+                    className="absolute right-1 top-1 rounded-md bg-black/70 p-1 text-white opacity-0 transition-opacity hover:bg-black group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <Expand size={12} aria-hidden />
+                  </button>
+                </div>
               ))}
             </div>
           ) : (
@@ -248,6 +271,22 @@ export default function InpaintPanel({
           )}
         </Field>
       </FieldGroup>
+      <ImagePreviewModal
+        isOpen={viewerIndex !== null}
+        onClose={() => setViewerIndex(null)}
+        images={results.map((url, index) => ({
+          id: `inpaint-${index}`,
+          url,
+          prompt: resultSource?.prompt || 'Inpaint',
+          model: (resultSource?.model ?? selectedModel).name,
+          provider: providerName((resultSource?.model ?? selectedModel).provider),
+          beforeUrl: resultSource?.base,
+        }))}
+        selectedIndex={viewerIndex ?? 0}
+        onNavigate={setViewerIndex}
+        showToolActions
+        tool="inpaint"
+      />
     </ControlsSidebar>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- the source is a local upload or a handed-off image */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Upload,
   Sparkles,
@@ -10,7 +11,14 @@ import {
   RotateCcw,
   Wand2,
   Clock,
+  Info,
+  Maximize2,
 } from 'lucide-react';
+import { ReactCompareSlider, ReactCompareSliderImage } from 'react-compare-slider';
+import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
+import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import {
   ControlsCard,
@@ -28,6 +36,10 @@ type UpscaleFactor = '2x' | '4x';
 type OutputFormat = 'PNG' | 'JPG' | 'WEBP';
 type JobState = 'idle' | 'processing' | 'done';
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const sizeLabel = (size: { width: number; height: number } | null, scale = 1) =>
+  size ? `${size.width * scale} × ${size.height * scale}` : '…';
+
 export default function UpscalePanel() {
   const [hasImage, setHasImage] = useState(false);
   const [factor, setFactor] = useState<UpscaleFactor>('2x');
@@ -38,6 +50,13 @@ export default function UpscalePanel() {
   const [jobState, setJobState] = useState<JobState>('idle');
   const [progress, setProgress] = useState(0);
 
+  // The size of the source as loaded; the output is that times the factor.
+  const [sourceSize, setSourceSize] = useState<{ width: number; height: number } | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const scale = factor === '2x' ? 2 : 4;
+
   // An image sent from another tool is shown as the source. (Upscaling itself is still simulated.)
   const handoff = useHandoffImage();
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
@@ -45,10 +64,36 @@ export default function UpscalePanel() {
   if (handoff.file && handoff.file !== appliedHandoff) {
     setAppliedHandoff(handoff.file);
     setSourceUrl(handoff.previewUrl);
+    setSourceSize(null);
     setHasImage(true);
     setJobState('idle');
     setProgress(0);
   }
+
+  const handleUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Choose a JPG, PNG or WEBP image.');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError('That image is over 10 MB.');
+      return;
+    }
+    setUploadError(null);
+    setSourceUrl(URL.createObjectURL(file));
+    setSourceSize(null);
+    setHasImage(true);
+    setJobState('idle');
+    setProgress(0);
+  };
+
+  const downloadResult = () => {
+    if (!sourceUrl) return;
+    void downloadImage(sourceUrl, downloadFileName({ tool: 'upscale', model: factor, url: sourceUrl, index: 0 }));
+  };
 
   const isProcessing = jobState === 'processing';
   const hasResult = jobState === 'done';
@@ -75,6 +120,7 @@ export default function UpscalePanel() {
   const startNew = () => {
     setHasImage(false);
     setSourceUrl(null);
+    setSourceSize(null);
     setJobState('idle');
     setProgress(0);
   };
@@ -90,8 +136,8 @@ export default function UpscalePanel() {
             footer={
               <>
                 <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>Output <span className="font-bold text-zinc-300">{factor === '2x' ? '2048×2048' : '4096×4096'}</span></span>
-                  <span>~<span className="font-bold text-zinc-300">{factor === '2x' ? '5.8' : '12.6'} MB</span> {format}</span>
+                  <span>Output <span className="font-bold text-zinc-300">{hasImage ? sizeLabel(sourceSize, scale) : '—'}</span></span>
+                  <span className="font-bold text-zinc-300">{format}</span>
                 </div>
                 <RunButton
                   onClick={startUpscale}
@@ -102,7 +148,7 @@ export default function UpscalePanel() {
                   {isProcessing ? 'Upscaling...' : 'Upscale Image'}
                 </RunButton>
                 <div className="grid grid-cols-3 gap-1.5">
-                  <button type="button" disabled={!hasResult} className={secondaryButton}>
+                  <button type="button" disabled={!hasResult} onClick={downloadResult} className={secondaryButton}>
                     <Download size={13} />
                     Download
                   </button>
@@ -168,7 +214,9 @@ export default function UpscalePanel() {
 
           <div className="flex-1 min-w-0 space-y-4">
               <HandoffNotice handoff={handoff} />
-              {!hasImage ? (
+              <ErrorBanner error={uploadError} onDismiss={() => setUploadError(null)} />
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleUpload} />
+              {!hasImage || !sourceUrl ? (
                 <div className="bg-zinc-900/40 border-2 border-dashed border-zinc-700 rounded-2xl p-12 min-h-105 flex flex-col items-center justify-center text-center space-y-4">
                   <div className="w-18 h-18 rounded-full bg-blue-500/10 flex items-center justify-center">
                     <Upload className="text-blue-400" size={30} />
@@ -178,11 +226,7 @@ export default function UpscalePanel() {
                   <div className="flex gap-3">
                     <button
                       type="button"
-                      onClick={() => {
-                        setHasImage(true);
-                        setJobState('idle');
-                        setProgress(0);
-                      }}
+                      onClick={() => fileInputRef.current?.click()}
                       className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition-colors flex items-center gap-2"
                     >
                       <Upload size={16} />
@@ -196,27 +240,46 @@ export default function UpscalePanel() {
                 </div>
               ) : (
                 <div className="bg-zinc-900/40 border border-zinc-800 rounded-2xl p-4 md:p-6 space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                     <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
-                      <div className="px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">Before • 1024 x 1024</div>
-                      <div className="aspect-square flex items-center justify-center relative">
+                      <div className="px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">Before • {sizeLabel(sourceSize)}</div>
+                      <div className="flex items-center justify-center" style={{ aspectRatio: sourceSize ? sourceSize.width / sourceSize.height : 1 }}>
                         <img
-                          src={sourceUrl ?? "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80"}
+                          src={sourceUrl}
                           alt="Source image"
-                          className={sourceUrl ? 'w-full h-full object-contain' : 'w-full h-full object-cover opacity-90'}
+                          onLoad={(event) => {
+                            const { naturalWidth, naturalHeight } = event.currentTarget;
+                            if (naturalWidth && naturalHeight) setSourceSize({ width: naturalWidth, height: naturalHeight });
+                          }}
+                          className="w-full h-full object-contain"
                         />
                       </div>
                     </div>
 
                     <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
-                      <div className="px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">After • {factor === '2x' ? '2048 x 2048' : '4096 x 4096'}</div>
-                      <div className="aspect-square flex items-center justify-center relative">
+                      <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">
+                        <span>After • {sizeLabel(sourceSize, scale)}</span>
+                        {hasResult && (
+                          <button
+                            type="button"
+                            onClick={() => setViewerOpen(true)}
+                            className="flex items-center gap-1 text-zinc-400 hover:text-white"
+                            aria-label="Open the result full size"
+                          >
+                            <Maximize2 size={12} aria-hidden />
+                            Open
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-center" style={{ aspectRatio: sourceSize ? sourceSize.width / sourceSize.height : 1 }}>
                         {hasResult ? (
-                          <img
-                            src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=1400&q=95"
-                            alt="Upscaled image"
-                            className="w-full h-full object-cover"
+                          <ReactCompareSlider
+                            style={{ width: '100%', height: '100%' }}
+                            itemOne={<ReactCompareSliderImage src={sourceUrl} alt="Before" style={{ objectFit: 'contain' }} />}
+                            itemTwo={<ReactCompareSliderImage src={sourceUrl} alt="After" style={{ objectFit: 'contain' }} />}
                           />
+                        ) : isProcessing ? (
+                          <ResultSkeleton ratio={sourceSize ? sourceSize.width / sourceSize.height : 1} label="Upscaling..." progress={progress} className="h-full w-full rounded-none border-0" />
                         ) : (
                           <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 gap-2">
                             <ImageIcon size={28} />
@@ -226,6 +289,11 @@ export default function UpscalePanel() {
                       </div>
                     </div>
                   </div>
+
+                  <p className="flex gap-1.5 text-[11px] leading-snug text-amber-300/80">
+                    <Info size={12} className="mt-px shrink-0" aria-hidden />
+                    Upscaling isn&apos;t connected yet: this is a preview of the flow, and the result is your original image at its original size.
+                  </p>
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs font-bold text-zinc-400">
@@ -240,6 +308,22 @@ export default function UpscalePanel() {
                   </div>
                 </div>
               )}
+
+              <ImagePreviewModal
+                isOpen={viewerOpen}
+                onClose={() => setViewerOpen(false)}
+                images={hasResult && sourceUrl ? [{
+                  id: 'upscale-result',
+                  url: sourceUrl,
+                  prompt: `Upscale ${factor} (preview: upscaling isn't connected yet)`,
+                  model: `Upscale ${factor}`,
+                  beforeUrl: sourceUrl,
+                }] : []}
+                selectedIndex={0}
+                onNavigate={() => {}}
+                showToolActions
+                tool="upscale"
+              />
           </div>
         </div>
   );

@@ -24,12 +24,14 @@
     "onnxruntime-web": "^1.21.0",
     "react": "19.2.3",
     "react-colorful": "^5.6.1",
+    "react-compare-slider": "^4.0.0",
     "react-dom": "19.2.3",
     "react-konva": "^19.2.3",
     "tailwind-merge": "^3.5.0",
     "three": "^0.183.2",
     "use-image": "^1.1.4",
-    "wavesurfer.js": "^7.12.7"
+    "wavesurfer.js": "^7.12.7",
+    "yet-another-react-lightbox": "^3.33.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

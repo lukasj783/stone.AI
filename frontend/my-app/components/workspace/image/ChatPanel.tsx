@@ -23,7 +23,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { listStoryboardModels } from '@/lib/api/image-generation';
-import { storyboardChoices, type ImageModelChoice } from '@/lib/workspace/image-models';
+import { providerName, storyboardChoices, type ImageModelChoice } from '@/lib/workspace/image-models';
+import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
+import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
 import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import { supabase } from '@/lib/supabaseClient';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -80,6 +82,8 @@ export default function ChatPanel() {
   const [error, setError] = useState<string | Error | null>(null);
   const [generatedImages, setGeneratedImages] = useState<string[]>([]);
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [lastPrompt, setLastPrompt] = useState('');
 
   // Modal Preview states
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -108,8 +112,10 @@ export default function ChatPanel() {
       images = generatedImages.map((img, i) => ({
         id: `gen-${i}`,
         url: img,
-        prompt: message || 'Output Image',
+        prompt: lastPrompt || 'Output Image',
         model: selectedModel.name,
+        provider: providerName(selectedModel.provider),
+        beforeUrl: uploadedImages[0]?.url,
       }));
     }
     setPreviewImages(images);
@@ -204,6 +210,7 @@ export default function ChatPanel() {
       if (imageUrls.length > 0) {
         setGeneratedImages(imageUrls);
         setActivePreviewIndex(0);
+        setLastPrompt(message);
         setChatHistory([
           ...chatHistory,
           { role: 'user', content: message, image: uploadedImages[0].url },
@@ -390,13 +397,7 @@ export default function ChatPanel() {
               {/* Output Preview Display */}
               <div className="w-full h-100 border border-zinc-800 rounded-2xl relative flex flex-col items-center justify-center p-1 bg-zinc-950/50">
                 {isLoading && (
-                  <div className="flex flex-col items-center gap-4">
-                    <div className="relative">
-                      <div className="absolute inset-0 bg-blue-500 blur-3xl opacity-20 animate-pulse" />
-                      <Loader size={48} className="animate-spin text-blue-400 relative z-10" />
-                    </div>
-                    <p className="text-white font-bold">Generating output...</p>
-                  </div>
+                  <ResultSkeleton ratio={sizePreset} label="Generating output..." className="h-full max-w-full" />
                 )}
 
                 {!isLoading && generatedImages.length === 0 && (
@@ -421,29 +422,39 @@ export default function ChatPanel() {
                   <div className="w-full h-full flex flex-col items-center justify-between p-2">
                     {/* Main Image View with Hover Actions */}
                     <div className="relative group flex-1 w-full flex items-center justify-center min-h-0">
-                      <img
-                        src={generatedImages[activePreviewIndex]}
-                        alt="Generated"
-                        className="max-h-full max-w-full object-contain rounded-xl border border-zinc-700 shadow-2xl transition-all"
-                      />
-                      
+                      <button
+                        type="button"
+                        onClick={() => openPreview('generated', activePreviewIndex)}
+                        aria-label="Open the result full size"
+                        className="flex h-full w-full items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        <img
+                          src={showOriginal && uploadedImages[0] ? uploadedImages[0].url : generatedImages[activePreviewIndex]}
+                          alt={lastPrompt ? `Edit: ${lastPrompt}` : 'Edited image'}
+                          className="max-h-full max-w-full object-contain rounded-xl border border-zinc-700 shadow-2xl transition-all"
+                        />
+                      </button>
+
                       {/* Floating Action Bar */}
-                      <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                        <button 
+                      <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200">
+                        <button
+                          type="button"
                           title="Download"
+                          aria-label="Download the result"
                           className="p-2.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg border border-zinc-700 backdrop-blur-md shadow-lg transition-colors"
                           onClick={() => {
-                            const link = document.createElement('a');
-                            link.href = generatedImages[activePreviewIndex];
-                            link.download = `edit-${Date.now()}.png`;
-                            link.click();
+                            const url = generatedImages[activePreviewIndex];
+                            void downloadImage(url, downloadFileName({ tool: 'chat-edit', model: selectedModel.name, url, index: activePreviewIndex }));
                           }}
                         >
                           <Download size={16} />
                         </button>
-                        <button 
-                          title="View Fullscreen"
+                        <button
+                          type="button"
+                          title="View full size"
+                          aria-label="Open the result full size"
                           className="p-2.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg border border-zinc-700 backdrop-blur-md shadow-lg transition-colors"
+                          onClick={() => openPreview('generated', activePreviewIndex)}
                         >
                           <Maximize2 size={16} />
                         </button>
@@ -451,22 +462,17 @@ export default function ChatPanel() {
 
                       {/* Compare Toggle */}
                       {uploadedImages.length > 0 && (
-                        <button 
-                          className="absolute top-4 left-4 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-xs font-semibold text-white rounded-lg border border-zinc-700 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-opacity"
-                          onPointerDown={(e) => {
-                            const img = e.currentTarget.parentElement?.querySelector('img');
-                            if (img) img.src = uploadedImages[0].url;
-                          }}
-                          onPointerUp={(e) => {
-                            const img = e.currentTarget.parentElement?.querySelector('img');
-                            if (img) img.src = generatedImages[activePreviewIndex];
-                          }}
-                          onPointerLeave={(e) => {
-                            const img = e.currentTarget.parentElement?.querySelector('img');
-                            if (img) img.src = generatedImages[activePreviewIndex];
-                          }}
+                        <button
+                          type="button"
+                          className="absolute top-4 left-4 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-xs font-semibold text-white rounded-lg border border-zinc-700 backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                          onPointerDown={() => setShowOriginal(true)}
+                          onPointerUp={() => setShowOriginal(false)}
+                          onPointerLeave={() => setShowOriginal(false)}
+                          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') setShowOriginal(true); }}
+                          onKeyUp={() => setShowOriginal(false)}
+                          onBlur={() => setShowOriginal(false)}
                         >
-                          Hold to View Original
+                          {showOriginal ? 'Original' : 'Hold to View Original'}
                         </button>
                       )}
                     </div>
@@ -587,6 +593,7 @@ export default function ChatPanel() {
             selectedIndex={previewIndex}
             onNavigate={(index) => setPreviewIndex(index)}
             showToolActions
+            tool="chat-edit"
           />
         </div>
       </div>

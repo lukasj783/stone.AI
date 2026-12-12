@@ -16,6 +16,9 @@ import {
 } from '@/components/workspace/ControlsForm';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
+import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
+import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
+import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
 
 export default function FaceSwapPanel() {
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -35,6 +38,7 @@ export default function FaceSwapPanel() {
 
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [error, setError] = useState<string | Error | null>(null);
 
   const refInputRef = useRef<HTMLInputElement>(null);
@@ -242,12 +246,7 @@ export default function FaceSwapPanel() {
                 <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Output Result</h3>
                 {generatedUrl && (
                    <button
-                     onClick={() => {
-                       const a = document.createElement("a");
-                       a.href = generatedUrl;
-                       a.download = `faceswap-${Date.now()}.png`;
-                       a.click();
-                     }}
+                     onClick={() => void downloadImage(generatedUrl, downloadFileName({ tool: 'face-swap', url: generatedUrl, index: 0 }))}
                      className="p-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 transition-colors"
                      title="Download Image"
                    >
@@ -264,22 +263,47 @@ export default function FaceSwapPanel() {
                    </div>
                  )}
                  {isLoading && (
-                   <div className="text-center">
-                     <Loader size={48} className="animate-spin text-orange-500 mx-auto mb-4" />
-                     <p className="text-orange-400 font-medium animate-pulse text-sm">Running Face Swap model...</p>
-                     <p className="text-zinc-500 text-xs mt-2">This may take up to a minute depending on settings.</p>
-                   </div>
+                   <ResultSkeleton
+                     ratio={width / height}
+                     label="Running Face Swap model... this may take up to a minute."
+                     className="max-h-full w-full max-w-md"
+                   />
                  )}
                  {generatedUrl && !isLoading && (
-                   <img
-                     src={generatedUrl}
-                     className="w-full h-full object-contain rounded-lg"
-                     alt="Result"
-                   />
+                   <button
+                     type="button"
+                     onClick={() => setViewerOpen(true)}
+                     aria-label="Open the swapped image full size"
+                     className="h-full w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                   >
+                     <img
+                       src={generatedUrl}
+                       className="w-full h-full object-contain rounded-lg"
+                       alt="Face swap result"
+                     />
+                   </button>
                  )}
               </div>
             </div>
           </div>
+
+          <ImagePreviewModal
+            isOpen={viewerOpen}
+            onClose={() => setViewerOpen(false)}
+            images={generatedUrl ? [{
+              id: 'face-swap-result',
+              url: generatedUrl,
+              prompt: 'Face swap',
+              model: 'Face Swap',
+              width,
+              height,
+              beforeUrl: targetPreview ?? undefined,
+            }] : []}
+            selectedIndex={0}
+            onNavigate={() => {}}
+            showToolActions
+            tool="face-swap"
+          />
         </div>
   );
 }
