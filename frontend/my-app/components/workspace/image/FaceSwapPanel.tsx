@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- images are local uploads or provider URLs; next/image adds nothing here */
 import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
 import { Upload, Loader, Download, Maximize2, UserCircle, Info, Trash2 } from 'lucide-react';

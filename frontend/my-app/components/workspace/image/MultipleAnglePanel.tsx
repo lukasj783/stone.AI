@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- images are local uploads or provider URLs; next/image adds nothing here */
 import React, { useState, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import {
@@ -83,8 +84,8 @@ export default function MultipleAnglePanel() {
       const response = await generateMultipleAngle(uploadedFile, prompt || "Generate multiple angles of this character limit the background");
       setProgress(100);
       setResults(response.images || []);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Generation failed');
+    } catch (err) {
+      setErrorMsg((err instanceof Error && err.message) || 'Generation failed');
       setProgress(0);
     } finally {
       clearInterval(interval);
