@@ -218,7 +218,7 @@ def generate_wavespeed_images(payload: CreateImageRequest) -> CreateImageRespons
             params["aspect_ratio"] = _normalize_aspect_ratio(payload.aspect_ratio, NANO_BANANA_ASPECT_RATIOS, "1:1")
             params["resolution"] = _normalize_resolution(payload.resolution, NANO_BANANA_RESOLUTIONS)
             params["output_format"] = output_fmt
-        elif "nano-banana-2/text-to-image" in model_name:
+        elif "nano-banana-2/text-to-image" in model_name or "nano-banana-2.1/text-to-image" in model_name:
             params["aspect_ratio"] = _normalize_aspect_ratio(payload.aspect_ratio, NANO_BANANA_2_ASPECT_RATIOS, "1:1")
             params["output_format"] = output_fmt
             params["resolution"] = _normalize_resolution(payload.resolution, NANO_BANANA_2_RESOLUTIONS)

@@ -10,6 +10,7 @@ from services.wavespeed_service import generate_wavespeed_images
 WAVESPEED_MODELS = {
     "nanobanana": "google/nano-banana-pro/text-to-image",
     "nanobanana2": "google/nano-banana-2/text-to-image",
+    "nanobanana21": "google/nano-banana-2.1/text-to-image",
     "seedream45": "bytedance/seedream-v4.5/text-to-image",
 }
 WAVESPEED_DEFAULT_MODEL = "google/nano-banana-2/text-to-image"

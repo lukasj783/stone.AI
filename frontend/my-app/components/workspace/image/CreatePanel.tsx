@@ -82,6 +82,15 @@ const sampleModels: GenerationModel[] = [
     provider: 'wavespeed',
   },
   {
+    id: 107,
+    apiModel: 'google/nano-banana-2.1/text-to-image',
+    name: 'Nanobanana 2.1',
+    creator: 'Google',
+    tags: ['Standard', 'Search'],
+    thumbnail: 'from-amber-900 via-yellow-900 to-lime-900',
+    provider: 'wavespeed',
+  },
+  {
     id: 2,
     apiModel: 'seedream45',
     name: 'Seedream 4.5',
@@ -136,6 +145,13 @@ const sampleModels: GenerationModel[] = [
     provider: 'replicate',
   },
 ];
+
+// Models that take the resolution picker and the image/web search switches.
+const NANO_BANANA_2_MODELS = new Set([
+  'nanobanana2',
+  'google/nano-banana-2/text-to-image',
+  'google/nano-banana-2.1/text-to-image',
+]);
 
 const modelCategories = ['Standard', 'Fast', 'High Quality', 'Turbo', 'Realistic'];
 const modelTabs = ['Public Models', 'My Trained Models', 'My Characters', 'Character Library'];
@@ -205,7 +221,7 @@ export default function CreatePanel() {
         num_images: numImages,
       };
 
-      if (selectedModel.apiModel === 'nanobanana2') {
+      if (NANO_BANANA_2_MODELS.has(selectedModel.apiModel)) {
         payload.resolution = resolution.toLowerCase();
         payload.image_search = true;
         payload.google_search = true;
