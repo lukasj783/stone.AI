@@ -61,6 +61,10 @@ type ModelCapabilities = {
   aspectRatios?: readonly string[];
   /** Shortest clip the model renders, in seconds; 1 unless given. */
   minDuration?: number;
+  /** Longest clip the model renders, in seconds; 30 unless given. */
+  maxDuration?: number;
+  /** The one resolution the model renders, when it offers no choice. */
+  fixedResolution?: string;
   /** Reference images, videos and audio the model takes; none unless given. */
   references?: ReferenceLimits;
   cfgScale?: boolean;
@@ -87,6 +91,42 @@ function parseLines(value: string) {
 }
 
 const VIDEO_MODELS: VideoModelOption[] = [
+  {
+    id: 'alibaba/happywan/text-to-video',
+    name: 'HappyWan',
+    description: 'Alibaba’s Wan 4.0: one continuous 2–45s clip with audio, up to 1080p, guided by up to 50 images, 10 videos and 10 audio clips',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p'],
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      minDuration: 2,
+      maxDuration: 45,
+      // Sent to HappyWan's reference-to-video endpoint; reference video seconds are billed on top of the clip's.
+      references: {
+        images: 50, videos: 10, audios: 10, tokenStyle: 'plain',
+        videoClipSeconds: [2, 45], audioClipSeconds: [2, 45], maxVideoSeconds: 45, maxAudioSeconds: 45,
+      },
+    },
+  },
+  {
+    id: 'sand-ai/magi-2/text-to-video',
+    name: 'MAGI-2 Preview',
+    description: '4–30s clips at 1080p with audio, guided by up to 10 images, 5 videos and 5 audio clips; put dialogue in quotation marks',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      fixedResolution: '1080p',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      minDuration: 4,
+      // Sent to MAGI-2's reference-to-video endpoint. Its prompt names no references: say what each is for.
+      references: {
+        images: 10, videos: 5, audios: 5, tokenStyle: null,
+        videoClipSeconds: [2, 30], audioClipSeconds: [2, 30], maxVideoSeconds: 30, maxAudioSeconds: 30,
+      },
+    },
+  },
   {
     id: 'bytedance/seedance-2.5/text-to-video',
     name: 'Seedance 2.5',
@@ -198,7 +238,7 @@ const VIDEO_MODELS: VideoModelOption[] = [
   },
 ];
 
-/** The longest duration the backend accepts for text-to-video (CreateVideoRequest.duration, le=30). */
+/** The longest clip a model takes unless its entry gives its own (the backend checks each model's limit). */
 const MAX_DURATION_SECONDS = 30;
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3'];
@@ -239,6 +279,7 @@ export default function TextToVideoPage() {
   const activeResolution = pickOption(resolution, resolutionChoices, '720p');
   const activeAspectRatio = pickOption(aspectRatio, aspectRatioChoices, '16:9');
   const minDuration = caps.minDuration ?? 1;
+  const maxDuration = caps.maxDuration ?? MAX_DURATION_SECONDS;
 
   const references = useReferenceMedia();
   const [keepOriginalSound, setKeepOriginalSound] = useState(false);
@@ -360,7 +401,7 @@ export default function TextToVideoPage() {
   const canCreate =
     !!prompt.trim() &&
     !isLoading &&
-    isDurationAccepted(duration, MAX_DURATION_SECONDS, minDuration) &&
+    isDurationAccepted(duration, maxDuration, minDuration) &&
     !referencesBusy &&
     referenceIssues.length === 0;
 
@@ -432,7 +473,7 @@ export default function TextToVideoPage() {
               id="t2v-duration"
               value={duration}
               onChange={setDuration}
-              maxAccepted={MAX_DURATION_SECONDS}
+              maxAccepted={maxDuration}
               minAccepted={minDuration}
               accentClass="accent-emerald-500"
             />

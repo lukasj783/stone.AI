@@ -5,7 +5,9 @@ export type ImageToVideoModel =
   | 'alibaba/wan-2.7/image-to-video'
   | 'bytedance/seedance-2.5/image-to-video'
   | 'kwaivgi/kling-v4.0/image-to-video'
-  | 'alibaba/wan-3.0/image-to-video';
+  | 'alibaba/wan-3.0/image-to-video'
+  | 'alibaba/happywan/image-to-video'
+  | 'sand-ai/magi-2/image-to-video';
 
 export interface GenerateImageToVideoPayload {
   model: ImageToVideoModel;

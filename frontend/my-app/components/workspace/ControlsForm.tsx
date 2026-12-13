@@ -264,9 +264,9 @@ export function isDurationAccepted(seconds: number, maxAccepted: number, minAcce
 }
 
 /**
- * A 0–30s duration slider. When the value is outside what the model takes
- * (`minAccepted` to `maxAccepted`), it says so under the slider; the page keeps
- * its run button disabled with isDurationAccepted.
+ * A 0–30s duration slider, running further when the model takes longer clips. When the
+ * value is outside what the model takes (`minAccepted` to `maxAccepted`), it says so
+ * under the slider; the page keeps its run button disabled with isDurationAccepted.
  */
 export function DurationSlider({
   id,
@@ -284,6 +284,7 @@ export function DurationSlider({
   accentClass?: string;
 }) {
   const accepted = isDurationAccepted(value, maxAccepted, minAccepted);
+  const rangeMax = Math.max(DURATION_MAX, maxAccepted);
   return (
     <div className="space-y-1">
       <SliderField
@@ -292,13 +293,13 @@ export function DurationSlider({
         value={value}
         display={`${value}s`}
         min={DURATION_MIN}
-        max={DURATION_MAX}
+        max={rangeMax}
         onChange={onChange}
         accentClass={accentClass}
       />
       <div className="flex justify-between text-[10px] tabular-nums text-zinc-600" aria-hidden>
         <span>{DURATION_MIN}s</span>
-        <span>{DURATION_MAX}s</span>
+        <span>{rangeMax}s</span>
       </div>
       {!accepted && (
         <p role="alert" className="text-[11px] font-medium text-amber-400">

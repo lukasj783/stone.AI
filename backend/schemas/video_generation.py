@@ -13,6 +13,8 @@ class VideoModel(str, Enum):
     seedance_2_5 = "bytedance/seedance-2.5/text-to-video"
     kling_v4_0 = "kwaivgi/kling-v4.0/text-to-video"
     wan_3_0 = "alibaba/wan-3.0/text-to-video"
+    happywan = "alibaba/happywan/text-to-video"
+    magi_2 = "sand-ai/magi-2/text-to-video"
 
 
 class ImageToVideoModel(str, Enum):
@@ -23,6 +25,13 @@ class ImageToVideoModel(str, Enum):
     seedance_2_5 = "bytedance/seedance-2.5/image-to-video"
     kling_v4_0 = "kwaivgi/kling-v4.0/image-to-video"
     wan_3_0 = "alibaba/wan-3.0/image-to-video"
+    happywan = "alibaba/happywan/image-to-video"
+    magi_2 = "sand-ai/magi-2/image-to-video"
+
+
+# The longest clip any video model takes (HappyWan, 45s). Each model's own limit is
+# checked in services.wavespeed_service.
+MAX_VIDEO_SECONDS = 45
 
 
 class MotionTransferModel(str, Enum):
@@ -35,7 +44,7 @@ class CreateVideoRequest(BaseModel):
     model: VideoModel
     prompt: str = Field(min_length=1)
     aspect_ratio: str = Field(default="16:9")
-    duration: int = Field(default=5, ge=1, le=30)
+    duration: int = Field(default=5, ge=1, le=MAX_VIDEO_SECONDS)
     cfg_scale: float | None = Field(default=0.5)
     resolution: str | None = Field(default="720p")
     generate_audio: bool | None = Field(default=False)
@@ -48,7 +57,7 @@ class CreateVideoRequest(BaseModel):
     # Reference media, as public URLs (see /api/video/reference-upload). Each model takes its
     # own number of each kind and names them in the prompt its own way; see
     # services.wavespeed_service.TEXT_TO_VIDEO_REFERENCES. The caps here are the largest any model takes.
-    reference_images: list[str] | None = Field(default=None, max_length=30)
+    reference_images: list[str] | None = Field(default=None, max_length=50)
     reference_videos: list[str] | None = Field(default=None, max_length=10)
     reference_audios: list[str] | None = Field(default=None, max_length=10)
     # Kling 4.0 with reference videos: keep their own sound instead of generating new audio.
@@ -60,7 +69,7 @@ class CreateImageToVideoRequest(BaseModel):
     prompt: str = Field(min_length=1)
     image_url: str = Field(min_length=1)
     aspect_ratio: str = Field(default="16:9")
-    duration: int = Field(default=5, ge=1, le=30)
+    duration: int = Field(default=5, ge=1, le=MAX_VIDEO_SECONDS)
     cfg_scale: float | None = Field(default=None)
     resolution: str | None = Field(default="720p")
     generate_audio: bool | None = Field(default=False)

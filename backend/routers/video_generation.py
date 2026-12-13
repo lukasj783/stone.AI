@@ -608,6 +608,9 @@ async def generate_image_to_video(
         return CreateImageToVideoResponse(model=model, video_url=url, image_url=source_image_url)
     except HTTPException:
         raise
+    except ValueError as e:
+        # The request asks the model for something it does not take, such as a longer clip.
+        raise HTTPException(status_code=400, detail=str(e))
     except WaveSpeedServiceError as e:
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:

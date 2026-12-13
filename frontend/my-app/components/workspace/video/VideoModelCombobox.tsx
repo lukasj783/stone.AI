@@ -2,7 +2,7 @@
 
 import { useId } from 'react';
 import type { ComponentType, JSX, SVGProps } from 'react';
-import { Check, Clock, Cpu, Monitor, Volume2 } from 'lucide-react';
+import { Check, Clock, Cpu, Hourglass, Monitor, Volume2 } from 'lucide-react';
 import { ByteDanceLogo, GoogleLogo, WaveSpeedLogo } from '@/components/brand/BrandLogos';
 import { AlibabaLogo, KlingLogo } from '@/components/brand/VideoMakerLogos';
 import { RichCombobox, type RichComboboxGroup } from '@/components/ui/RichCombobox';
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 /** Every model runs through the WaveSpeed API; none is called directly from its maker. */
 const PROVIDER = 'WaveSpeed';
 
-/** The longest clip the backend takes for any video model, in seconds. */
+/** The longest clip a model takes, in seconds, unless its entry gives its own. */
 const MAX_SECONDS = 30;
 
 /** The fields of a video page's model entry that the picker shows. */
@@ -30,6 +30,10 @@ export interface VideoModelEntry {
     resolutions?: readonly string[];
     /** Shortest clip in seconds, when the model's docs give one. */
     minDuration?: number;
+    /** Longest clip in seconds; 30 unless given. */
+    maxDuration?: number;
+    /** The one resolution the model renders, when it offers no choice: "1080p". */
+    fixedResolution?: string;
   };
 }
 
@@ -45,16 +49,18 @@ const MAKERS: Record<string, Maker> = {
   kwaivgi: { name: 'Kuaishou', Logo: KlingLogo },
   alibaba: { name: 'Alibaba', Logo: AlibabaLogo },
   google: { name: 'Google', Logo: GoogleLogo },
+  // No Sand AI logo is bundled; a plain hourglass stands in for it.
+  'sand-ai': { name: 'Sand AI', Logo: Hourglass },
 };
 
 function makerOf(model: VideoModelEntry): Maker {
   return MAKERS[model.id.split('/')[0]?.toLowerCase() ?? ''] ?? { name: 'Other', Logo: Cpu };
 }
 
-/** The highest resolution the model renders, when it offers a choice: "4K", "1080p". */
+/** The highest resolution the model renders, when it offers a choice or names its one: "4K", "1080p". */
 function topResolution(model: VideoModelEntry): string | null {
-  const { resolution, resolutions } = model.capabilities;
-  if (!resolution) return null;
+  const { resolution, resolutions, fixedResolution } = model.capabilities;
+  if (!resolution) return fixedResolution ?? null;
   const top = (resolutions ?? ['720p', '1080p']).at(-1) ?? '1080p';
   return top === '4k' ? '4K' : top;
 }
@@ -73,7 +79,7 @@ function MakerTile({ model, size = 'md' }: { model: VideoModelEntry; size?: 'sm'
 
 /** Length, resolution and audio, as a dot-separated line. */
 function ModelFacts({ model }: { model: VideoModelEntry }): JSX.Element {
-  const { audio, nativeAudio, minDuration } = model.capabilities;
+  const { audio, nativeAudio, minDuration, maxDuration = MAX_SECONDS } = model.capabilities;
   const resolution = topResolution(model);
   return (
     <>
@@ -81,12 +87,12 @@ function ModelFacts({ model }: { model: VideoModelEntry }): JSX.Element {
       {minDuration !== undefined && <>
         <span aria-hidden>·</span>
         <Clock className="h-3 w-3 shrink-0" aria-hidden />
-        <span className="shrink-0">{minDuration}–{MAX_SECONDS}s</span>
+        <span className="shrink-0">{minDuration}–{maxDuration}s</span>
       </>}
       {resolution && <>
         <span aria-hidden>·</span>
         <Monitor className="h-3 w-3 shrink-0" aria-hidden />
-        <span className="shrink-0">up to {resolution}</span>
+        <span className="shrink-0">{model.capabilities.resolution ? `up to ${resolution}` : resolution}</span>
       </>}
       {(audio || nativeAudio) && <>
         <span aria-hidden>·</span>

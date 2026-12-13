@@ -440,7 +440,47 @@ def store_seedance_shot_video(video_url: str, project_id: str, shot_id: str, bat
     return public_url, storage_path
 
 
+# Display names by model family: the WaveSpeed id without its last segment.
+VIDEO_MODEL_NAMES: dict[str, str] = {
+    "kwaivgi/kling-v2.6-std": "Kling 2.6 Std",
+    "kwaivgi/kling-v3.0-pro": "Kling 3.0 Pro",
+    "kwaivgi/kling-v3.0-std": "Kling 3",
+    "kwaivgi/kling-v4.0": "Kling 4.0",
+    "google/veo3.1": "Veo 3.1",
+    "google/veo3.1-fast": "Veo 3.1 Fast",
+    "google/veo3.1-lite": "Veo 3.1 Lite",
+    "bytedance/seedance-2.0": "Seedance 2.0",
+    "bytedance/seedance-2.5": "Seedance 2.5",
+    "alibaba/wan-2.7": "Wan 2.7",
+    "alibaba/wan-3.0": "Wan 3.0",
+    "alibaba/happywan": "HappyWan",
+    "sand-ai/magi-2": "MAGI-2 Preview",
+}
+
+# The longest clip each model family takes, in seconds, where it is past the usual 30.
+DEFAULT_MAX_CLIP_SECONDS = 30
+MAX_CLIP_SECONDS: dict[str, int] = {
+    "alibaba/happywan": 45,
+}
+
+
+def _model_family(model_id: str) -> str:
+    return model_id.rsplit("/", 1)[0] if model_id.count("/") >= 2 else model_id
+
+
+def _video_model_name(model_id: str) -> str:
+    return VIDEO_MODEL_NAMES.get(_model_family(model_id), model_id)
+
+
+def _check_duration(model_id: str, seconds: int) -> None:
+    """Raises ValueError when the model takes no clip this long."""
+    most = MAX_CLIP_SECONDS.get(_model_family(model_id), DEFAULT_MAX_CLIP_SECONDS)
+    if seconds > most:
+        raise ValueError(f"{_video_model_name(model_id)} takes clips up to {most} seconds; {seconds} were asked for.")
+
+
 def _build_text_to_video_params(request: CreateVideoRequest) -> dict[str, object]:
+    _check_duration(request.model.value, request.duration)
     params: dict[str, object] = {
         "aspect_ratio": request.aspect_ratio,
         "duration": request.duration,
@@ -493,10 +533,23 @@ def _build_text_to_video_params(request: CreateVideoRequest) -> dict[str, object
         if request.seed is not None:
             params["seed"] = request.seed
 
+    # HappyWan (Wan 4.0): 2-45s, 480p-1080p; audio is on unless turned off.
+    if request.model.value == "alibaba/happywan/text-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+
+    # MAGI-2 Preview: 4-30s, always 1080p, so it takes no resolution; audio is on unless turned off.
+    if request.model.value == "sand-ai/magi-2/text-to-video":
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+
     return params
 
 
 def _build_image_to_video_params(request: CreateImageToVideoRequest) -> dict[str, object]:
+    _check_duration(request.model.value, request.duration)
     params: dict[str, object] = {
         "duration": request.duration,
         "image": request.image_url,
@@ -571,6 +624,22 @@ def _build_image_to_video_params(request: CreateImageToVideoRequest) -> dict[str
         if request.last_image:
             params["last_image"] = request.last_image
 
+    # HappyWan (Wan 4.0): 2-45s; output follows the input image's aspect ratio, so none is sent.
+    if request.model.value == "alibaba/happywan/image-to-video":
+        if request.resolution:
+            params["resolution"] = request.resolution
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+        if request.last_image:
+            params["last_image"] = request.last_image
+
+    # MAGI-2 Preview: 4-30s at 1080p; output follows the input image's aspect ratio.
+    if request.model.value == "sand-ai/magi-2/image-to-video":
+        if request.generate_audio is not None:
+            params["generate_audio"] = request.generate_audio
+        if request.last_image:
+            params["last_image"] = request.last_image
+
     return params
 
 
@@ -610,6 +679,19 @@ TEXT_TO_VIDEO_REFERENCES: dict[str, ReferenceSpec] = {
     "alibaba/wan-3.0/text-to-video": ReferenceSpec(
         label="Wan 3.0", endpoint="alibaba/wan-3.0/reference-to-video",
         image_field="reference_images", video_field="reference_videos", audio_field="reference_audios",
+        max_images=10, max_videos=5, max_audios=5,
+    ),
+    # Reference-to-video takes 50 images, 10 videos and 10 audios (2-45s each, 45s in all per kind).
+    # Reference video seconds are billed on top of the output's.
+    "alibaba/happywan/text-to-video": ReferenceSpec(
+        label="HappyWan", endpoint="alibaba/happywan/reference-to-video",
+        image_field="reference_images", video_field="reference_videos", audio_field="reference_audios",
+        max_images=50, max_videos=10, max_audios=10,
+    ),
+    # Reference-to-video takes 10 images, 5 videos and 5 audios (2-30s each, 30s in all per kind).
+    "sand-ai/magi-2/text-to-video": ReferenceSpec(
+        label="MAGI-2 Preview", endpoint="sand-ai/magi-2/reference-to-video",
+        image_field="images", video_field="videos", audio_field="audios",
         max_images=10, max_videos=5, max_audios=5,
     ),
     # One audio URL to guide the video.

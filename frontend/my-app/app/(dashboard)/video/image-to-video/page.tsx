@@ -43,6 +43,10 @@ type ModelCapabilities = {
   aspectRatios?: readonly string[] | null;
   /** Shortest clip the model renders, in seconds; 1 unless given. */
   minDuration?: number;
+  /** Longest clip the model renders, in seconds; 30 unless given. */
+  maxDuration?: number;
+  /** The one resolution the model renders, when it offers no choice. */
+  fixedResolution?: string;
   cfgScale?: boolean;
   shotType?: boolean;
   promptExpansion?: boolean;
@@ -60,6 +64,32 @@ type VideoModelOption = {
 };
 
 const VIDEO_MODELS: VideoModelOption[] = [
+  {
+    id: 'alibaba/happywan/image-to-video',
+    name: 'HappyWan',
+    description: 'Alibaba’s Wan 4.0: one continuous 2–45s clip with audio, up to 1080p. Keeps the image’s aspect ratio.',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      resolution: true,
+      resolutions: ['480p', '720p', '1080p'],
+      aspectRatios: null,
+      minDuration: 2,
+      maxDuration: 45,
+    },
+  },
+  {
+    id: 'sand-ai/magi-2/image-to-video',
+    name: 'MAGI-2 Preview',
+    description: '4–30s clips at 1080p with audio. Keeps the image’s aspect ratio.',
+    tag: 'NEW',
+    capabilities: {
+      audio: true,
+      fixedResolution: '1080p',
+      aspectRatios: null,
+      minDuration: 4,
+    },
+  },
   {
     id: 'bytedance/seedance-2.5/image-to-video',
     name: 'Seedance 2.5',
@@ -143,7 +173,7 @@ const VIDEO_MODELS: VideoModelOption[] = [
   },
 ];
 
-/** Longest clip the backend accepts (CreateImageToVideoRequest.duration le=30). */
+/** The longest clip a model takes unless its entry gives its own (the backend checks each model's limit). */
 const MAX_DURATION_SECONDS = 30;
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3'];
@@ -182,6 +212,7 @@ export default function ImageToVideoPage() {
   const activeResolution = pickOption(resolution, resolutionChoices, '720p');
   const activeAspectRatio = aspectRatioOptions ? pickOption(aspectRatio, aspectRatioOptions, '16:9') : aspectRatio;
   const minDuration = caps.minDuration ?? 1;
+  const maxDuration = caps.maxDuration ?? MAX_DURATION_SECONDS;
 
   useEffect(() => {
     if (!imageFile) {
@@ -286,7 +317,7 @@ export default function ImageToVideoPage() {
   const canGenerate =
     Boolean(imageFile && prompt.trim()) &&
     !isGenerating &&
-    isDurationAccepted(duration, MAX_DURATION_SECONDS, minDuration);
+    isDurationAccepted(duration, maxDuration, minDuration);
 
   return (
     <div className="flex flex-col lg:flex-row gap-5 h-full">
@@ -380,7 +411,7 @@ export default function ImageToVideoPage() {
                 id="i2v-duration"
                 value={duration}
                 onChange={setDuration}
-                maxAccepted={MAX_DURATION_SECONDS}
+                maxAccepted={maxDuration}
                 minAccepted={minDuration}
                 accentClass="accent-blue-500"
               />
