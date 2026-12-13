@@ -10,7 +10,6 @@ import {
   Plus,
   Palette,
   Play,
-  MessageSquare,
   Share,
   Clock
 } from 'lucide-react';
@@ -214,10 +213,6 @@ export default function TrainPanel() {
                      <div className="absolute top-0 right-0 w-64 h-64 bg-slate-800/20 rounded-full blur-3xl pointer-events-none -translate-y-1/2 translate-x-1/2" />
                     
                     <div className="flex justify-end gap-2 relative z-10">
-                        <button className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 text-xs font-bold rounded-lg border border-zinc-800 transition-colors">
-                            <MessageSquare size={14} />
-                            Feedback
-                        </button>
                          <button className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 text-xs font-bold rounded-lg border border-zinc-800 transition-colors">
                             <Share size={14} />
                             Share
