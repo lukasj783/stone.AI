@@ -7,7 +7,6 @@ import {
   Camera,
   House,
   Image as ImageIcon,
-  Layers,
   MessageSquare,
   RefreshCw,
   Scaling,
@@ -33,7 +32,6 @@ export const GUIDE_ICONS: Record<GuideIcon, LucideIcon> = {
   train: BrainCircuit,
   'text-to-video': Type,
   'image-to-video': ImageIcon,
-  'elements-to-video': Layers,
   'video-to-video': Video,
 };
 

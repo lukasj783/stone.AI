@@ -13,7 +13,6 @@ export type GuideIcon =
   | 'train'
   | 'text-to-video'
   | 'image-to-video'
-  | 'elements-to-video'
   | 'video-to-video';
 
 /** A guide's example: a picture, and optionally a before picture and a short looping clip. */
@@ -130,6 +129,7 @@ export const VIDEO_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
     needs: ['Nothing yet: pick a tool to begin'],
     gives: 'Shortcuts to each video tool',
     tips: ['Hover a tab to see what that tool needs before you open it.'],
+    example: { after: '/images/tools/video-home.jpg', clip: '/videos/tools/video-home.mp4' },
   },
   'text-to-video': {
     icon: 'text-to-video',
@@ -140,6 +140,7 @@ export const VIDEO_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
       'Describe the motion and the camera, not only the scene.',
       'One clear action per clip gives steadier results.',
     ],
+    example: { after: '/images/tools/text-to-video.jpg', clip: '/videos/tools/text-to-video.mp4' },
   },
   'image-to-video': {
     icon: 'image-to-video',
@@ -150,14 +151,7 @@ export const VIDEO_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
       'Describe what moves and how; the image already sets the look.',
       'Add an end frame to control where the clip lands.',
     ],
-  },
-  'elements-to-video': {
-    icon: 'elements-to-video',
-    summary: 'Combine graphics, stickers and shapes into a video scene.',
-    needs: ['Elements placed on the canvas'],
-    gives: 'A video built from your elements',
-    tips: ['A few well-placed elements read more clearly than many.'],
-    preview: "Elements to Video isn't connected yet.",
+    example: { after: '/images/tools/image-to-video.jpg', clip: '/videos/tools/image-to-video.mp4' },
   },
   'video-to-video': {
     icon: 'video-to-video',
@@ -168,6 +162,7 @@ export const VIDEO_TOOL_GUIDES: Readonly<Record<string, ToolGuide>> = {
       'Pick a reference video whose framing matches your image.',
       'Clean speech without music gives the best lip sync.',
     ],
+    example: { after: '/images/tools/video-to-video.jpg', clip: '/videos/tools/video-to-video.mp4' },
   },
 };
 

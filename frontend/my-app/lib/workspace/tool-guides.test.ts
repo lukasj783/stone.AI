@@ -83,8 +83,7 @@ test('Multiple Angle does not promise that the 3D angle controls change the resu
   assert.match(guide.preview ?? '', /angle controls aren't connected yet/);
 });
 
-test('Elements to Video says it is not connected yet; the working video tools do not', () => {
-  assert.match(VIDEO_TOOL_GUIDES['elements-to-video'].preview ?? '', /isn't connected yet/);
+test('every Video tool works, so none says it is not connected yet', () => {
   for (const slug of ['text-to-video', 'image-to-video', 'video-to-video']) {
     assert.equal(VIDEO_TOOL_GUIDES[slug].preview, undefined, slug);
   }
@@ -101,4 +100,11 @@ test('video guides are keyed by the address their tab links to', () => {
   const byHref = guidesByHref(VIDEO_BASE, VIDEO_TOOL_GUIDES);
   assert.equal(byHref['/video'], VIDEO_TOOL_GUIDES['']);
   assert.equal(byHref['/video/video-to-video'], VIDEO_TOOL_GUIDES['video-to-video']);
+});
+
+test('every Video tool shows a generated example and loops a clip', () => {
+  for (const [slug, guide] of Object.entries(VIDEO_TOOL_GUIDES)) {
+    assert.ok(guide.example?.after, `Video/${slug} has a picture`);
+    assert.ok(guide.example?.clip, `Video/${slug} has a clip`);
+  }
 });

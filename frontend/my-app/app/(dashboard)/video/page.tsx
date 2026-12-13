@@ -13,7 +13,6 @@ import { VIDEO_TOOL_GUIDES } from '@/lib/workspace/tool-guides';
 const VIDEO_CARDS = [
   { slug: 'text-to-video', color: 'text-blue-500', isPopular: true },
   { slug: 'image-to-video', color: 'text-purple-500' },
-  { slug: 'elements-to-video', color: 'text-orange-500' },
   { slug: 'video-to-video', color: 'text-emerald-500' },
 ].map((card) => {
   const tool = VIDEO_TOOLS.find((entry) => entry.slug === card.slug);

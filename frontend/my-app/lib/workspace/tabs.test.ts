@@ -24,11 +24,11 @@ test('Image tabs: Home, Create, Edit (dropdown), Character, Train', () => {
 test('Video tabs: one per tool, linking to the existing pages', () => {
   const tabs = buildTabs(VIDEO_BASE, VIDEO_TOOLS, VIDEO_TOOL_GROUPS);
   assert.deepEqual(tabs.map((t) => t.label), [
-    'Home', 'Text to Video', 'Image to Video', 'Elements to Video', 'Motion-Transfer & Lipsync',
+    'Home', 'Text to Video', 'Image to Video', 'Motion-Transfer & Lipsync',
   ]);
   assert.ok(tabs.every((t) => t.items.length === 1));
   assert.deepEqual(tabs.map((t) => t.items[0].href), [
-    '/video', '/video/text-to-video', '/video/image-to-video', '/video/elements-to-video', '/video/video-to-video',
+    '/video', '/video/text-to-video', '/video/image-to-video', '/video/video-to-video',
   ]);
   assert.equal(activeTabIndex(tabs, '/video/image-to-video'), 2);
 });

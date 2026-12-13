@@ -23,7 +23,6 @@ const DEFAULT_URLS = [
   '/video',
   '/video/text-to-video',
   '/video/image-to-video',
-  '/video/elements-to-video',
   '/video/video-to-video',
 ];
 
