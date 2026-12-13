@@ -1,19 +1,13 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import AssetCard from '@/components/assets/AssetCard';
 import {
   Video,
   Image as LucideImage,
   Layers,
   Plus,
-  Search,
-  Calendar,
-  Star,
-  Sparkles,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabaseClient';
 import { generateImageToVideo } from '@/lib/api/video-generation';
-import { ImageToVideoModel, VideoGenerationHistoryItem } from '@/lib/types/video-generation';
+import { ImageToVideoModel } from '@/lib/types/video-generation';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { cn } from '@/lib/utils';
 import {
@@ -29,6 +23,10 @@ import {
   isDurationAccepted,
 } from '@/components/workspace/ControlsForm';
 import { VideoModelCombobox } from '@/components/workspace/video/VideoModelCombobox';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
+import { useVideoHistory } from '@/components/workspace/video/useVideoHistory';
 import { pickOption, resolutionOptions } from '@/lib/workspace/video-options';
 
 type ModelCapabilities = {
@@ -173,6 +171,12 @@ const VIDEO_MODELS: VideoModelOption[] = [
   },
 ];
 
+/** A saved clip's model name, and whether its output followed the input image's shape. */
+function describeModel(modelId: string) {
+  const model = VIDEO_MODELS.find((entry) => entry.id === modelId);
+  return model && { name: model.name, aspectFollowsInput: model.capabilities.aspectRatios === null };
+}
+
 /** The longest clip a model takes unless its entry gives its own (the backend checks each model's limit). */
 const MAX_DURATION_SECONDS = 30;
 
@@ -182,7 +186,7 @@ const RESOLUTIONS = ['720p', '1080p'];
 export default function ImageToVideoPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
+  const [activeHistoryTab, setActiveHistoryTab] = useState<HistoryTab>('Video');
   const [selectedModel, setSelectedModel] = useState<ImageToVideoModel>('kwaivgi/kling-v3.0-std/image-to-video');
   const [prompt, setPrompt] = useState('');
   const [duration, setDuration] = useState(5);
@@ -194,12 +198,11 @@ export default function ImageToVideoPage() {
   const [seed, setSeed] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
-  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
-  const [historyItems, setHistoryItems] = useState<VideoGenerationHistoryItem[]>([]);
+  // Saved and new clips, newest first, and the one in the player.
+  const { clips, setClips, loading: isHistoryLoading, error: historyError } = useVideoHistory('image-to-video', describeModel);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [generationError, setGenerationError] = useState<string | Error | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const selectedModelConfig = useMemo(
     () => VIDEO_MODELS.find((model) => model.id === selectedModel) ?? VIDEO_MODELS[0],
@@ -228,36 +231,6 @@ export default function ImageToVideoPage() {
     };
   }, [imageFile]);
 
-  useEffect(() => {
-    async function fetchHistory() {
-      setIsHistoryLoading(true);
-      setHistoryError(null);
-      try {
-        const { data, error } = await supabase
-          .from('video_generations')
-          .select('id, generation_type, model, prompt, result_video_url, created_at')
-          .eq('generation_type', 'image-to-video')
-          .order('created_at', { ascending: false })
-          .limit(12);
-
-        if (error) {
-          throw error;
-        }
-
-        setHistoryItems((data ?? []) as VideoGenerationHistoryItem[]);
-      } catch (error) {
-        // Supabase errors are plain objects with a message, not Error instances.
-        const message = (error as { message?: string } | null)?.message;
-        console.error('Failed to load image-to-video history:', message || JSON.stringify(error) || error);
-        setHistoryError('Unable to load image-to-video history. Apply the updated SQL if the new generation_type column is missing.');
-      } finally {
-        setIsHistoryLoading(false);
-      }
-    }
-
-    fetchHistory();
-  }, []);
-
   const handleSelectImage = (event: React.ChangeEvent<HTMLInputElement>) => {
     const nextFile = event.target.files?.[0] ?? null;
     setImageFile(nextFile);
@@ -271,7 +244,17 @@ export default function ImageToVideoPage() {
 
     setIsGenerating(true);
     setGenerationError(null);
-    setGeneratedVideoUrl(null);
+
+    // What this clip is made with, for its details under the player.
+    const made = {
+      model: selectedModel,
+      modelName: selectedModelConfig.name,
+      prompt,
+      duration,
+      resolution: caps.resolution ? activeResolution : caps.fixedResolution ?? null,
+      aspectRatio: aspectRatioOptions ? activeAspectRatio : null,
+      audio: caps.nativeAudio ? true : caps.audio ? generateAudio : null,
+    };
 
     try {
       const payload = {
@@ -289,25 +272,34 @@ export default function ImageToVideoPage() {
       };
 
       const response = await generateImageToVideo(payload);
-      setGeneratedVideoUrl(response.video_url);
+      const clip: ClipInfo = {
+        ...made,
+        id: `${Date.now()}`,
+        url: response.video_url,
+        sourceImageUrl: response.image_url,
+        createdAt: new Date().toISOString(),
+      };
+      setClips((current) => [clip, ...current]);
+      setSelectedClipId(clip.id);
       setActiveHistoryTab('Video');
-      setHistoryItems((current) => [
-        {
-          id: Date.now(),
-          generation_type: 'image-to-video',
-          model: response.model,
-          prompt,
-          result_video_url: response.video_url,
-          created_at: new Date().toISOString(),
-        },
-        ...current,
-      ]);
     } catch (error) {
       console.error(error);
       setGenerationError(error instanceof Error ? error : 'Image to video generation failed');
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  /** Puts a clip's model, prompt and settings back in the form; the start frame is not restored. */
+  const reuseClip = (clip: ClipInfo) => {
+    const model = VIDEO_MODELS.find((entry) => entry.id === clip.model);
+    if (model) setSelectedModel(model.id);
+    setPrompt(clip.prompt);
+    if (clip.duration) setDuration(clip.duration);
+    if (clip.resolution) setResolution(clip.resolution);
+    if (clip.aspectRatio) setAspectRatio(clip.aspectRatio);
+    if (typeof clip.audio === 'boolean') setGenerateAudio(clip.audio);
+    document.getElementById('i2v-prompt')?.focus();
   };
 
   const openFilePicker = () => {
@@ -498,124 +490,54 @@ export default function ImageToVideoPage() {
             </FieldGroup>
           </ControlsCard>
 
-          {generatedVideoUrl && (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
-              <video src={generatedVideoUrl} controls className="w-full rounded-xl border border-zinc-800" />
+        </div>
+
+        {/* --- Column 3: recent clips, the start frame, albums --- */}
+        <HistoryPanel
+          tab={activeHistoryTab}
+          onTabChange={setActiveHistoryTab}
+          searchable={activeHistoryTab === 'Video' && clips.length > 0}
+        >
+          {activeHistoryTab === 'Video' && (
+            <div className="flex h-full flex-col">
+              {historyError && (
+                <div className="px-6 pt-6">
+                  <ErrorBanner error={historyError} className="rounded-xl text-red-200" />
+                </div>
+              )}
+              {clips.length > 0 ? (
+                <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} onReuse={reuseClip} />
+              ) : isHistoryLoading ? (
+                <p className="pt-16 text-center text-sm text-zinc-500">Loading recent videos…</p>
+              ) : (
+                <HistoryEmptyState
+                  icon={Video}
+                  title="No videos yet"
+                  body="Upload a start frame, describe the motion and press Create. Your clips will appear here."
+                  action={{ label: 'Upload an image', onClick: openFilePicker }}
+                />
+              )}
             </div>
           )}
-        </div>
 
-        {/* --- Column 3: History/Gallery Panel --- */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-          <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
-            <div className="flex gap-6">
-               <button 
-                  onClick={() => setActiveHistoryTab('Video')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Video' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <Video size={14} />
-                  Video
-               </button>
-               <button 
-                  onClick={() => setActiveHistoryTab('Image')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Image' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <LucideImage size={14} />
-                  Image
-               </button>
-               <button 
-                  onClick={() => setActiveHistoryTab('Album')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Album' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <Layers size={14} />
-                  Album
-               </button>
+          {activeHistoryTab === 'Image' && (imagePreviewUrl ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <img src={imagePreviewUrl} alt="Current source" className="max-h-80 w-full rounded-2xl border border-zinc-800 bg-black object-contain" />
+              <p className="text-sm text-zinc-400">Current start frame</p>
             </div>
-            <button className="text-[11px] font-bold text-zinc-400 hover:text-white flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 px-3 py-1 rounded-lg transition-colors group">
-               <Sparkles size={12} className="text-zinc-600 group-hover:text-zinc-400" />
-               Feedback
-            </button>
-          </div>
+          ) : (
+            <HistoryEmptyState
+              icon={LucideImage}
+              title="No start frame yet"
+              body="Upload an image to preview the start frame here before you create."
+              action={{ label: 'Upload an image', onClick: openFilePicker }}
+            />
+          ))}
 
-          <div className="flex items-center gap-2">
-             <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600" size={14} />
-                <input 
-                  type="text" 
-                  aria-label={`Search ${activeHistoryTab} assets`}
-                  placeholder={`Search ${activeHistoryTab} assets...`}
-                  className="w-full bg-zinc-900/50 border border-zinc-800 rounded-xl pl-9 pr-4 py-2 text-xs text-zinc-400 focus:outline-none focus:border-zinc-700"
-                />
-             </div>
-             <button type="button" title="Filter by date" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Calendar size={16} />
-             </button>
-             <button type="button" title="Filter by favorites" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Star size={16} />
-             </button>
-          </div>
-
-          <div className="flex-1 bg-zinc-950/50 border border-zinc-900 rounded-3xl p-6 overflow-hidden">
-            {activeHistoryTab === 'Video' && (
-              <div className="h-full flex flex-col gap-4">
-                <ErrorBanner error={historyError} className="rounded-xl text-red-200" />
-
-                {isHistoryLoading ? (
-                  <div className="flex-1 flex items-center justify-center text-sm text-zinc-500">Loading recent videos...</div>
-                ) : historyItems.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto pr-1">
-                    {historyItems.map((item) => (
-                      item.result_video_url ? <AssetCard key={item.id} id={item.id} type="video" url={item.result_video_url} /> : null
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center space-y-3">
-                    <h3 className="text-lg font-bold text-white uppercase tracking-wider">No Videos Found</h3>
-                    <p className="text-sm text-zinc-500 max-w-60">Generate your first image-to-video clip and it will appear here.</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeHistoryTab === 'Image' && (
-              <div className="h-full flex flex-col items-center justify-center text-center space-y-4">
-                {imagePreviewUrl ? (
-                  <>
-                    <img src={imagePreviewUrl} alt="Current source" className="max-h-80 w-full object-contain rounded-2xl border border-zinc-800 bg-black" />
-                    <p className="text-sm text-zinc-400">Current source image preview</p>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-20 h-20 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-600">
-                      <LucideImage size={28} />
-                    </div>
-                    <p className="text-sm text-zinc-500 max-w-60">Upload an image to preview the source frame here before generation.</p>
-                  </>
-                )}
-              </div>
-            )}
-
-            {activeHistoryTab === 'Album' && (
-              <div className="h-full flex flex-col items-center justify-center text-center space-y-3">
-                <h3 className="text-lg font-bold text-white uppercase tracking-wider">Empty Album</h3>
-                <p className="text-sm text-zinc-500 max-w-60">Album support is not wired into image-to-video yet.</p>
-              </div>
-            )}
-          </div>
-          
-          <div className="flex items-center gap-4 px-2">
-             <Search size={14} className="text-zinc-600" />
-             <div className="flex-1 h-1 bg-zinc-900 rounded-full relative">
-                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-zinc-700 rounded-full border-2 border-black" />
-             </div>
-          </div>
-        </div>
+          {activeHistoryTab === 'Album' && (
+            <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite clips are coming soon." />
+          )}
+        </HistoryPanel>
       </div>
   );
 }

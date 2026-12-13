@@ -6,9 +6,6 @@ import {
   Layers,
   PlayCircle,
   Volume2,
-  Search,
-  Calendar,
-  Star,
   Loader,
 } from 'lucide-react';
 import Image from 'next/image';
@@ -26,6 +23,9 @@ import {
   SliderField,
 } from '@/components/workspace/ControlsForm';
 import VideoModelPicker from '@/components/workspace/video/VideoModelPicker';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
 
 const checkVideoDuration = (file: File): Promise<number> => {
   return new Promise((resolve, reject) => {
@@ -88,7 +88,7 @@ function AudioField({ label, file, onChange }: { label: string; file: File | nul
 }
 
 export default function VideoToVideoPage() {
-  const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
+  const [activeHistoryTab, setActiveHistoryTab] = useState<HistoryTab>('Video');
   const [selectedModel, setSelectedModel] = useState('kwaivgi/kling-v3.0-std/motion-control');
   const [activeFeatureTab, setActiveFeatureTab] = useState<'Motion Transfer' | 'Lip Sync'>('Motion Transfer');
   // Shown in the form but not sent yet: neither endpoint takes these.
@@ -102,9 +102,10 @@ export default function VideoToVideoPage() {
   const [rightAudio, setRightAudio] = useState<File | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [untrimmedVideo, setUntrimmedVideo] = useState<File | null>(null);
-  const [generatedVideos, setGeneratedVideos] = useState<string[]>([]);
+  // Clips made since the page opened, newest first, and the one in the player.
+  const [clips, setClips] = useState<ClipInfo[]>([]);
   const [error, setError] = useState<string | Error | null>(null);
-  const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
 
   const getMaxDuration = () => {
     if (selectedModel.includes('kling')) return 30;
@@ -186,8 +187,17 @@ export default function VideoToVideoPage() {
       
       const newVideoUrl = data.video_url || data.url || data.output_url || data.output || data.result;
       if (newVideoUrl) {
-        setGeneratedVideos((prev) => [newVideoUrl, ...prev]);
-        setSelectedVideoIndex(0);
+        const clip: ClipInfo = {
+          id: `${Date.now()}`,
+          url: newVideoUrl,
+          model: selectedModel,
+          modelName: models.find((m) => m.id === selectedModel)?.name ?? selectedModel,
+          prompt,
+          mode: activeFeatureTab,
+          createdAt: new Date().toISOString(),
+        };
+        setClips((prev) => [clip, ...prev]);
+        setSelectedClipId(clip.id);
         setActiveHistoryTab('Video');
       }
       
@@ -418,129 +428,23 @@ export default function VideoToVideoPage() {
         </ControlsCard>
 
         {/* --- History/Right Panel --- */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-            <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
-            <div className="flex gap-6">
-               <button 
-                onClick={() => setActiveHistoryTab('Video')}
-                className={`text-sm font-bold transition-colors pb-2 flex items-center gap-2 ${activeHistoryTab === 'Video' ? 'text-white border-b-2 border-blue-500' : 'text-zinc-500 hover:text-zinc-300'}`}
-               >
-                <Video size={14} />
-                Video
-               </button>
-               <button 
-                onClick={() => setActiveHistoryTab('Image')}
-                className={`text-sm font-bold transition-colors pb-2 flex items-center gap-2 ${activeHistoryTab === 'Image' ? 'text-white border-b-2 border-blue-500' : 'text-zinc-500 hover:text-zinc-300'}`}
-               >
-                <LucideImage size={14} />
-                Image
-               </button>
-               <button 
-                onClick={() => setActiveHistoryTab('Album')}
-                className={`text-sm font-bold transition-colors pb-2 flex items-center gap-2 ${activeHistoryTab === 'Album' ? 'text-white border-b-2 border-blue-500' : 'text-zinc-500 hover:text-zinc-300'}`}
-               >
-                <Layers size={14} />
-                Album
-               </button>
-            </div>
-            <button className="text-[11px] font-bold text-zinc-400 hover:text-white flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 px-3 py-1 rounded-lg transition-colors">
-               Feedback
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-             <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600" size={14} />
-                <input 
-                  type="text" 
-                  placeholder="Search assets..." 
-                  className="w-full bg-zinc-900/50 border border-zinc-800 rounded-xl pl-9 pr-4 py-2 text-xs text-zinc-400 focus:outline-none focus:border-zinc-700"
-                />
-             </div>
-             <button type="button" title="Filter by date" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Calendar size={16} />
-             </button>
-             <button type="button" title="Filter by favorites" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Star size={16} />
-             </button>
-          </div>
-
-          <div className={`flex-1 bg-zinc-950/50 border border-zinc-900 rounded-3xl flex flex-col overflow-hidden relative ${activeHistoryTab === 'Video' && generatedVideos.length > 0 ? 'p-5' : 'items-center justify-center p-8 text-center space-y-6'}`}>
-             {activeHistoryTab === 'Video' && (
-                generatedVideos.length > 0 ? (
-                  <div className="w-full h-full flex flex-col gap-4 overflow-hidden">
-                    {/* Main Preview Player */}
-                    <div className="relative w-full aspect-video bg-black rounded-2xl border border-zinc-800 overflow-hidden shadow-2xl shrink-0 group">
-                      <video 
-                        key={generatedVideos[selectedVideoIndex]}
-                        src={generatedVideos[selectedVideoIndex]} 
-                        className="w-full h-full object-contain" 
-                        controls 
-                        autoPlay 
-                        loop 
-                        muted 
-                        playsInline
-                      />
-                      <div className="absolute top-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1.5 rounded-lg border border-white/10 flex items-center gap-2 pointer-events-none transition-opacity duration-500 group-hover:opacity-0 delay-1000">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_#10b981]"></span>
-                        <span className="text-[10px] font-bold text-white uppercase tracking-widest drop-shadow-md">Active Preview</span>
-                      </div>
-                    </div>
-                    
-                    {/* Thumbnails Grid */}
-                    <div className="w-full grid grid-cols-3 gap-3 overflow-y-auto pb-4 pr-1 scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent">
-                      {generatedVideos.map((videoUrl, idx) => (
-                        <div 
-                          key={idx} 
-                          onClick={() => setSelectedVideoIndex(idx)}
-                          className={`relative aspect-video rounded-xl overflow-hidden cursor-pointer group transition-all duration-300 border-2 ${selectedVideoIndex === idx ? 'border-blue-500 scale-[0.98]' : 'border-zinc-800 hover:border-zinc-600 hover:scale-[1.02]'}`}
-                        >
-                          <video 
-                            src={videoUrl} 
-                            className={`w-full h-full object-cover transition-opacity duration-300 ${selectedVideoIndex === idx ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'}`} 
-                            muted 
-                            playsInline 
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="opacity-10 grayscale brightness-75 bg-linear-to-b from-transparent via-zinc-800/20 to-transparent p-12 rounded-full">
-                        <PlayCircle size={80} className="text-zinc-500" />
-                    </div>
-                    <div className="space-y-1">
-                        <p className="text-sm font-bold text-zinc-400">Transform your videos</p>
-                        <p className="text-xs text-zinc-600 max-w-50 font-medium leading-relaxed">Your transformed video assets will appear here.</p>
-                    </div>
-                  </>
-                )
-             )}
-             {activeHistoryTab === 'Image' && (
-                <>
-                  <div className="opacity-10 grayscale brightness-75 bg-linear-to-b from-transparent via-zinc-800/20 to-transparent p-12 rounded-full">
-                      <LucideImage size={80} className="text-zinc-500" />
-                  </div>
-                  <div className="space-y-1">
-                      <p className="text-sm font-bold text-zinc-400">No Image Assets</p>
-                      <p className="text-xs text-zinc-600 max-w-50 font-medium leading-relaxed">Images used for video generation will appear here.</p>
-                  </div>
-                 </>
-             )}
-             {activeHistoryTab === 'Album' && (
-                <>
-                  <div className="opacity-10 grayscale brightness-75 bg-linear-to-b from-transparent via-zinc-800/20 to-transparent p-12 rounded-full">
-                      <Layers size={80} className="text-zinc-500" />
-                  </div>
-                  <div className="space-y-1">
-                      <p className="text-sm font-bold text-zinc-400">Empty Album</p>
-                      <p className="text-xs text-zinc-600 max-w-50 font-medium leading-relaxed">Your collection of generated assets.</p>
-                  </div>
-                 </>
-             )}
-          </div>
-        </div>
+        <HistoryPanel
+          tab={activeHistoryTab}
+          onTabChange={setActiveHistoryTab}
+          searchable={activeHistoryTab === 'Video' && clips.length > 0}
+        >
+          {activeHistoryTab === 'Video' && (clips.length > 0 ? (
+            <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} />
+          ) : (
+            <HistoryEmptyState icon={PlayCircle} title="No videos yet" body="Add your files on the left and generate. Your clips will appear here." />
+          ))}
+          {activeHistoryTab === 'Image' && (
+             <HistoryEmptyState icon={LucideImage} title="No images yet" body="Images used for your videos will appear here." />
+          )}
+          {activeHistoryTab === 'Album' && (
+             <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite clips are coming soon." />
+          )}
+        </HistoryPanel>
       </div>
   );
 }

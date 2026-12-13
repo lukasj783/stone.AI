@@ -1,7 +1,8 @@
 "use client";
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import WorkspaceTabs from './WorkspaceTabs';
+import { TabBarSlotContext } from './TabBarSlot';
 import { scheduleIdle } from '@/lib/workspace/schedule-idle';
 import type { Tab } from '@/lib/workspace/tabs';
 import type { ToolGuide } from '@/lib/workspace/tool-guides';
@@ -27,6 +28,8 @@ type WorkspaceFrameProps = {
 export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, guides, children }: WorkspaceFrameProps) {
   const pathname = usePathname();
   const isFull = fullHrefs?.includes(pathname) ?? false;
+  // The right end of the tab bar, where a tool can put its own controls (see TabBarPortal).
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   // Warm the other tools while the browser is idle, so switching to them doesn't wait.
   useEffect(() => (preload ? scheduleIdle(preload, window) : undefined), [preload]);
@@ -35,9 +38,11 @@ export default function WorkspaceFrame({ label, tabs, preload, fullHrefs, guides
     <div data-workspace-frame className="flex flex-col gap-5">
       {/* Hidden rather than unmounted on full tools, so it stays put when the user switches back. */}
       <div hidden={isFull}>
-        <WorkspaceTabs label={label} tabs={tabs} guides={guides} />
+        <WorkspaceTabs label={label} tabs={tabs} guides={guides} slotRef={setSlot} />
       </div>
-      <div className="min-w-0">{children}</div>
+      <TabBarSlotContext.Provider value={slot}>
+        <div className="min-w-0">{children}</div>
+      </TabBarSlotContext.Provider>
     </div>
   );
 }

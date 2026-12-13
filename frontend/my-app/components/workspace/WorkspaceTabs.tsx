@@ -27,13 +27,19 @@ const CLOSE_DELAY_MS = 150;
  * own page, so tabs are links (aria-current marks the open one), not a tablist.
  * With `guides`, tabs show their tool's icon and a guide card on hover or keyboard focus.
  */
-export default function WorkspaceTabs({ label, tabs, guides }: { label: string; tabs: readonly Tab[]; guides?: Guides }) {
+export default function WorkspaceTabs({ label, tabs, guides, slotRef }: {
+  label: string;
+  tabs: readonly Tab[];
+  guides?: Guides;
+  /** Receives the element at the right end of the bar, where the open tool can add its own controls. */
+  slotRef?: (element: HTMLElement | null) => void;
+}) {
   const pathname = usePathname();
   const active = activeTabIndex(tabs, pathname);
 
   return (
-    <div className="border-b border-zinc-900 pb-3">
-      <nav aria-label={label}>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-900 pb-3">
+      <nav aria-label={label} className="min-w-0">
         <ul className="flex flex-wrap items-center gap-1">
           {tabs.map((tab, i) => {
             const guide = tab.items.length === 1 ? guides?.[tab.items[0].href] : undefined;
@@ -57,6 +63,7 @@ export default function WorkspaceTabs({ label, tabs, guides }: { label: string; 
           })}
         </ul>
       </nav>
+      {slotRef && <div ref={slotRef} className="ml-auto flex items-center empty:hidden" />}
     </div>
   );
 }

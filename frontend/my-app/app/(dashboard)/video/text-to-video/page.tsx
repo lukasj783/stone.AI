@@ -4,9 +4,6 @@ import {
   Video,
   Image as LucideImage,
   Layers,
-  Search,
-  Calendar,
-  Star,
   Sparkles,
 } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -25,6 +22,10 @@ import {
   ToggleRow,
 } from '@/components/workspace/ControlsForm';
 import { VideoModelCombobox } from '@/components/workspace/video/VideoModelCombobox';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
+import { useVideoHistory } from '@/components/workspace/video/useVideoHistory';
 import { pickOption, resolutionOptions } from '@/lib/workspace/video-options';
 import { asDisplayError } from '@/lib/api/errors';
 import { generateTextToVideo, type GenerateTextToVideoPayload } from '@/lib/api/video-generation';
@@ -238,6 +239,12 @@ const VIDEO_MODELS: VideoModelOption[] = [
   },
 ];
 
+/** A saved clip's model name. Text-to-video output always has the aspect ratio that was asked for. */
+function describeModel(modelId: string) {
+  const model = VIDEO_MODELS.find((entry) => entry.id === modelId);
+  return model && { name: model.name };
+}
+
 /** The longest clip a model takes unless its entry gives its own (the backend checks each model's limit). */
 const MAX_DURATION_SECONDS = 30;
 
@@ -253,11 +260,13 @@ const SHOT_TYPES = [
 
 export default function TextToVideoPage() {
   const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [activeHistoryTab, setActiveHistoryTab] = useState('Video');
+  const [activeHistoryTab, setActiveHistoryTab] = useState<HistoryTab>('Video');
   const [selectedModel, setSelectedModel] = useState('kwaivgi/kling-v2.6-std/text-to-video');
   const [prompt, setPrompt] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
+  // Saved and new clips, newest first, and the one in the player.
+  const { clips, setClips, loading: isHistoryLoading, error: historyError } = useVideoHistory('text-to-video', describeModel);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [error, setError] = useState<string | Error | null>(null);
   
   // Settings States
@@ -384,18 +393,45 @@ export default function TextToVideoPage() {
       }
     }
     
+    // What this clip was made with, for its details under the player.
+    const referenceCount = ['reference_images', 'reference_videos', 'reference_audios']
+      .reduce((sum, key) => sum + ((payload[key] as string[] | undefined)?.length ?? 0), 0);
+    const made: Omit<ClipInfo, 'id' | 'url' | 'createdAt'> = {
+      model: selectedModel,
+      modelName: selectedModelConfig.name,
+      prompt,
+      duration,
+      resolution: caps.resolution ? activeResolution : caps.fixedResolution ?? null,
+      aspectRatio: activeAspectRatio,
+      audio: caps.nativeAudio ? true : caps.audio ? generateAudio : null,
+      references: referenceCount,
+    };
+
     setIsLoading(true);
-    setGeneratedVideoUrl(null);
     setError(null);
     try {
       const data = await generateTextToVideo(payload);
-      setGeneratedVideoUrl(data.video_url);
+      const clip: ClipInfo = { ...made, id: `${Date.now()}`, url: data.video_url, createdAt: new Date().toISOString() };
+      setClips((current) => [clip, ...current]);
+      setSelectedClipId(clip.id);
+      setActiveHistoryTab('Video');
     } catch (err) {
       console.error(err);
       setError(asDisplayError(err, "Error generating video"));
     } finally {
       setIsLoading(false);
     }
+  };
+
+  /** Puts a clip's model, prompt and settings back in the form; references are not restored. */
+  const reuseClip = (clip: ClipInfo) => {
+    if (VIDEO_MODELS.some((model) => model.id === clip.model)) setSelectedModel(clip.model);
+    setPrompt(clip.prompt);
+    if (clip.duration) setDuration(clip.duration);
+    if (clip.resolution) setResolution(clip.resolution);
+    if (clip.aspectRatio) setAspectRatio(clip.aspectRatio);
+    if (typeof clip.audio === 'boolean') setGenerateAudio(clip.audio);
+    document.getElementById('t2v-prompt')?.focus();
   };
 
   const canCreate =
@@ -576,111 +612,40 @@ export default function TextToVideoPage() {
           </FieldGroup>
         </ControlsCard>
 
-        {/* --- Column 3: History/Gallery Panel --- */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Header & Tabs */}
-          <div className="flex items-center justify-between border-b border-zinc-900 pb-2">
-            <div className="flex gap-6">
-               <button 
-                  onClick={() => setActiveHistoryTab('Video')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Video' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <Video size={14} />
-                  Video
-               </button>
-               <button 
-                  onClick={() => setActiveHistoryTab('Image')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Image' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <LucideImage size={14} />
-                  Image
-               </button>
-               <button 
-                  onClick={() => setActiveHistoryTab('Album')}
-                  className={`text-sm font-bold relative pb-2 transition-colors flex items-center gap-1.5 ${
-                    activeHistoryTab === 'Album' ? "text-white border-b-2 border-blue-500" : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-               >
-                  <Layers size={14} />
-                  Album
-               </button>
-            </div>
-            <button className="text-[11px] font-bold text-zinc-400 hover:text-white flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 px-3 py-1 rounded-lg transition-colors group">
-               <Sparkles size={12} className="text-zinc-600 group-hover:text-zinc-400" />
-               Feedback
-            </button>
-          </div>
-
-          {/* Filtering & Search */}
-          <div className="flex items-center gap-2">
-             <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600" size={14} />
-                <input 
-                  type="text" 
-                  placeholder={`Search ${activeHistoryTab} assets...`}
-                  className="w-full bg-zinc-900/50 border border-zinc-800 rounded-xl pl-9 pr-4 py-2 text-xs text-zinc-400 focus:outline-none focus:border-zinc-700"
+        {/* --- Column 3: what was made, or where it will appear --- */}
+        <HistoryPanel
+          tab={activeHistoryTab}
+          onTabChange={setActiveHistoryTab}
+          searchable={activeHistoryTab === 'Video' && clips.length > 0}
+        >
+          {activeHistoryTab === 'Video' && (
+            <div className="flex h-full flex-col">
+              {historyError && (
+                <div className="px-6 pt-6">
+                  <ErrorBanner error={historyError} className="rounded-xl text-red-200" />
+                </div>
+              )}
+              {clips.length > 0 ? (
+                <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} onReuse={reuseClip} />
+              ) : isHistoryLoading ? (
+                <p className="pt-16 text-center text-sm text-zinc-500">Loading recent videos…</p>
+              ) : (
+                <HistoryEmptyState
+                  icon={Video}
+                  title="No videos yet"
+                  body="Describe a scene and press Create. Your clip will play here."
+                  action={{ label: 'Write a prompt', onClick: () => document.getElementById('t2v-prompt')?.focus() }}
                 />
-             </div>
-             <button type="button" title="Filter by date" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Calendar size={16} />
-             </button>
-             <button type="button" title="Filter by favorites" className="p-2 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-400 hover:text-white transition-all">
-                <Star size={16} />
-             </button>
-          </div>
-
-          {/* Empty State / Content */}
-          <div className="flex-1 bg-zinc-950/50 border border-zinc-900 rounded-3xl flex flex-col items-center justify-center p-8 text-center space-y-6 overflow-hidden relative">
-            {generatedVideoUrl ? (
-              <video 
-                src={generatedVideoUrl} 
-                controls 
-                autoPlay 
-                loop 
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <>
-                <div className="relative">
-                    <div className="absolute inset-0 bg-blue-500/10 blur-3xl rounded-full" />
-                    <img 
-                       src="https://api.dicebear.com/7.x/bottts/svg?seed=magic" 
-                       alt="Mascot" 
-                       className="w-48 h-48 relative z-10 drop-shadow-2xl grayscale brightness-75 opacity-50 contrast-125"
-                    />
-                    <div className="absolute -top-4 -right-4 p-2 bg-zinc-900 border border-zinc-800 rounded-xl animate-bounce">
-                       <Star className="text-yellow-500" size={16} fill="currentColor" />
-                    </div>
-                </div>
-                
-                <div className="space-y-2">
-                   <h3 className="text-lg font-bold text-white uppercase tracking-wider">
-                     {activeHistoryTab === 'Video' && "No Videos Found"}
-                     {activeHistoryTab === 'Image' && "No Images Found"}
-                     {activeHistoryTab === 'Album' && "Empty Album"}
-                   </h3>
-                   <p className="text-sm text-zinc-500 max-w-60 mx-auto">
-                     {activeHistoryTab === 'Video' && "Start creating cinematic animations and bring your ideas to screen."}
-                     {activeHistoryTab === 'Image' && "Upload or generate images to populate your creative history."}
-                     {activeHistoryTab === 'Album' && "Organize your favorite generations into collaborative albums."}
-                   </p>
-                </div>
-              </>
-            )}
-          </div>
-          
-          {/* Zoom Slider Mockup */}
-          <div className="flex items-center gap-4 px-2">
-             <Search size={14} className="text-zinc-600" />
-             <div className="flex-1 h-1 bg-zinc-900 rounded-full relative">
-                <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-zinc-700 rounded-full border-2 border-black" />
-             </div>
-          </div>
-        </div>
+              )}
+            </div>
+          )}
+          {activeHistoryTab === 'Image' && (
+            <HistoryEmptyState icon={LucideImage} title="No images yet" body="Images you make or upload will appear here." />
+          )}
+          {activeHistoryTab === 'Album' && (
+            <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite clips are coming soon." />
+          )}
+        </HistoryPanel>
       </div>
   );
 }
