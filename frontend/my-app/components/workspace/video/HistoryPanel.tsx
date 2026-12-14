@@ -1,11 +1,57 @@
 "use client";
 
-import type { JSX, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Calendar, Image as ImageIcon, Layers, Search, Star, Video, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TabBarPortal } from '../TabBarSlot';
 
 export type HistoryTab = 'Video' | 'Image' | 'Album';
+
+/** Where the form and the results sit side by side (Tailwind's lg). Below it they stack. */
+const SIDE_BY_SIDE = '(min-width: 1024px)';
+/** The panel's least height, as min-h-80. */
+const MIN_PANEL = 320;
+
+/**
+ * The least height that takes the panel down to the bottom of the window, keeping the page's
+ * own space below it, with the page scrolled to the top. Undefined where the form and the results
+ * stack, and when the window is too short for it to matter.
+ */
+function usePanelMinHeight(panelRef: { current: HTMLDivElement | null }): number | undefined {
+  const [minHeight, setMinHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const sideBySide = window.matchMedia(SIDE_BY_SIDE);
+
+    const measure = () => {
+      if (!sideBySide.matches) {
+        setMinHeight(undefined);
+        return;
+      }
+      const box = panel.getBoundingClientRect();
+      const page = panel.closest('main') ?? document.body;
+      // What follows the panel on the page: its padding and anything below; the same however tall the panel is.
+      const below = page.getBoundingClientRect().bottom - box.bottom;
+      const fill = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
+      setMinHeight(fill > MIN_PANEL ? fill : undefined);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    window.addEventListener('resize', measure);
+    sideBySide.addEventListener('change', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      sideBySide.removeEventListener('change', measure);
+    };
+  }, [panelRef]);
+
+  return minHeight;
+}
 
 const TABS: readonly { id: HistoryTab; Icon: LucideIcon; noun: string }[] = [
   { id: 'Video', Icon: Video, noun: 'videos' },
@@ -97,6 +143,8 @@ export function HistoryPanel({
   children: ReactNode;
 }): JSX.Element {
   const controls = { tab, onTabChange, searchable, tabs };
+  const panelRef = useRef<HTMLDivElement>(null);
+  const minHeight = usePanelMinHeight(panelRef);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3">
       <TabBarPortal>
@@ -104,7 +152,12 @@ export function HistoryPanel({
       </TabBarPortal>
       <HistoryControls {...controls} className="flex flex-wrap xl:hidden" />
 
-      <div className={cn('relative min-h-80 flex-1 overflow-hidden rounded-3xl border border-zinc-900 bg-zinc-950/50', bodyClassName)}>
+      {/* Reaches the bottom of the window where it sits beside the form, so results get that room. */}
+      <div
+        ref={panelRef}
+        className={cn('relative min-h-80 flex-1 overflow-hidden rounded-3xl border border-zinc-900 bg-zinc-950/50', bodyClassName)}
+        style={{ minHeight }}
+      >
         {children}
       </div>
     </div>
