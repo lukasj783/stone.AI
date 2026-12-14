@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- images are local uploads or provider URLs; next/image adds nothing here */
 import { readApiError } from '@/lib/api/errors';
 import React, { useState, useRef } from 'react';
-import { Upload, Loader, Download, Maximize2, UserCircle, Info, Trash2 } from 'lucide-react';
+import { Upload, Loader, Trash2, UserCircle, Layers } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { cn } from '@/lib/utils';
 import {
@@ -17,9 +17,12 @@ import {
 } from '@/components/workspace/ControlsForm';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
-import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
-import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
-import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
+
+/** The Image tools offer images and albums; Video is for the Video tools. */
+const IMAGE_HISTORY_TABS: readonly HistoryTab[] = ['Image', 'Album'];
 
 export default function FaceSwapPanel() {
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
@@ -37,9 +40,11 @@ export default function FaceSwapPanel() {
     setTargetPreview(handoff.previewUrl);
   }
 
-  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  // Every swap made in this visit, newest first; the chosen one is shown large.
+  const [results, setResults] = useState<ClipInfo[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('Image');
   const [isLoading, setIsLoading] = useState(false);
-  const [viewerOpen, setViewerOpen] = useState(false);
   const [error, setError] = useState<string | Error | null>(null);
 
   const refInputRef = useRef<HTMLInputElement>(null);
@@ -97,7 +102,20 @@ export default function FaceSwapPanel() {
 
       const data = await response.json();
       if (data.images && data.images.length > 0) {
-        setGeneratedUrl(data.images[0]);
+        const swap: ClipInfo = {
+          id: crypto.randomUUID(),
+          kind: 'image',
+          url: data.images[0],
+          prompt: '',
+          model: 'flux-klein',
+          modelName: 'FLUX.2 Klein 9B',
+          maker: 'Black Forest Labs',
+          createdAt: new Date().toISOString(),
+          beforeUrl: targetPreview,
+        };
+        setResults((previous) => [swap, ...previous]);
+        setSelectedId(swap.id);
+        setHistoryTab('Image');
       } else {
         throw new Error("No image returned from server.");
       }
@@ -165,13 +183,6 @@ export default function FaceSwapPanel() {
 
   return (
         <div className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Header Row */}
-          <div className="flex items-center gap-2">
-            <UserCircle className="text-zinc-400" size={20} />
-            <h1 className="text-lg font-bold text-white">Face Swap</h1>
-            <Info size={14} className="text-zinc-500 cursor-pointer hover:text-zinc-300" />
-          </div>
-
           <HandoffNotice handoff={handoff} />
 
           <div className="flex flex-col lg:flex-row gap-5">
@@ -240,71 +251,36 @@ export default function FaceSwapPanel() {
               </FieldGroup>
             </ControlsCard>
 
-            {/* Right Column - Output */}
-            <div className="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded-xl min-h-[600px] flex flex-col relative overflow-hidden group">
-              {/* Output Header */}
-              <div className="h-12 border-b border-zinc-800 flex items-center justify-between px-4 shrink-0 bg-zinc-900/50">
-                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Output Result</h3>
-                {generatedUrl && (
-                   <button
-                     onClick={() => void downloadImage(generatedUrl, downloadFileName({ tool: 'face-swap', url: generatedUrl, index: 0 }))}
-                     className="p-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-300 transition-colors"
-                     title="Download Image"
-                   >
-                     <Download size={14} />
-                   </button>
-                )}
-              </div>
-
-              <div className="flex-1 flex items-center justify-center p-4 bg-zinc-950">
-                 {!generatedUrl && !isLoading && (
-                   <div className="text-center text-zinc-600">
-                     <Maximize2 size={48} className="mx-auto mb-4 opacity-50" />
-                     <p className="font-medium text-sm">Your swapped image will appear here</p>
-                   </div>
-                 )}
-                 {isLoading && (
-                   <ResultSkeleton
-                     ratio={width / height}
-                     label="Running Face Swap model... this may take up to a minute."
-                     className="max-h-full w-full max-w-md"
-                   />
-                 )}
-                 {generatedUrl && !isLoading && (
-                   <button
-                     type="button"
-                     onClick={() => setViewerOpen(true)}
-                     aria-label="Open the swapped image full size"
-                     className="h-full w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
-                   >
-                     <img
-                       src={generatedUrl}
-                       className="w-full h-full object-contain rounded-lg"
-                       alt="Face swap result"
-                     />
-                   </button>
-                 )}
-              </div>
-            </div>
+            {/* Right: what was made, or where it will appear */}
+            <HistoryPanel
+              tab={historyTab}
+              onTabChange={setHistoryTab}
+              tabs={IMAGE_HISTORY_TABS}
+              searchable={historyTab === 'Image' && results.length > 0}
+            >
+              {historyTab === 'Image' &&
+                (results.length > 0 || isLoading ? (
+                  <ClipPreview
+                    clips={results}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onDelete={(deleted) => setResults((previous) => previous.filter((item) => item.id !== deleted.id))}
+                    tool="face-swap"
+                    busy={isLoading ? { label: 'Swapping faces… this can take up to a minute.' } : null}
+                  />
+                ) : (
+                  <HistoryEmptyState
+                    icon={UserCircle}
+                    title="No swaps yet"
+                    body="Add a face and a target image, then run Face Swap. The result will appear here, with the target to compare."
+                    action={{ label: 'Choose a face', onClick: () => refInputRef.current?.click() }}
+                  />
+                ))}
+              {historyTab === 'Album' && (
+                <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite images are coming soon." />
+              )}
+            </HistoryPanel>
           </div>
-
-          <ImagePreviewModal
-            isOpen={viewerOpen}
-            onClose={() => setViewerOpen(false)}
-            images={generatedUrl ? [{
-              id: 'face-swap-result',
-              url: generatedUrl,
-              prompt: 'Face swap',
-              model: 'Face Swap',
-              width,
-              height,
-              beforeUrl: targetPreview ?? undefined,
-            }] : []}
-            selectedIndex={0}
-            onNavigate={() => {}}
-            showToolActions
-            tool="face-swap"
-          />
         </div>
   );
 }

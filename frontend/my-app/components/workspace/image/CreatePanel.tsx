@@ -1,28 +1,15 @@
 "use client";
 import React, { useState } from 'react';
-import {
-  Maximize2,
-  Search,
-  SlidersHorizontal,
-  Star,
-  LayoutTemplate,
-  FolderOpen,
-  Clock,
-  Layers,
-  Zap,
-  Image as ImageIcon,
-  CheckCircle2,
-  Loader,
-} from 'lucide-react';
+import { Maximize2, FolderOpen, Zap, Image as ImageIcon, Loader } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { generateImage } from '@/lib/api/image-generation';
 import type { CreateImageRequest } from '@/lib/types/image-generation';
 import { providerName, type ImageModelChoice } from '@/lib/workspace/image-models';
-import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
-import { ResultSkeleton, ResultTile, ResultsEmpty } from '@/components/workspace/image/ResultTile';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
 import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
-import ImagePreviewModal, { ImagePreview } from '@/components/ui/ImagePreviewModal';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
 import {
   ControlsCard,
   FIELD_BOX,
@@ -57,12 +44,8 @@ const NANO_BANANA_2_MODELS = new Set([
   'google/nano-banana-2.1/text-to-image',
 ]);
 
-const galleryTabs = [
-  { label: 'Generation', icon: LayoutTemplate },
-  { label: 'Albums', icon: FolderOpen },
-  { label: 'Editing History', icon: Clock },
-  { label: 'Bulk Create', icon: Layers },
-];
+/** The Image tools offer images and albums; Video is for the Video tools. */
+const IMAGE_HISTORY_TABS: readonly HistoryTab[] = ['Image', 'Album'];
 
 const sizePresetToAspectRatio: Record<string, string> = {
   'Classic (4:3)': '4:3',
@@ -76,15 +59,16 @@ const sizePresetToAspectRatio: Record<string, string> = {
 export default function CreatePanel() {
   const [prompt, setPrompt] = useState('');
   const [numImages, setNumImages] = useState(1);
-  const [activeGalleryTab, setActiveGalleryTab] = useState('Generation');
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('Image');
   const [customSettings, setCustomSettings] = useState('None');
   const [isGenerating, setIsGenerating] = useState(false);
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
   const [promptExpanded, setPromptExpanded] = useState(false);
   const [selectedModel, setSelectedModel] = useState(createModels[0]);
-  const [generatedImages, setGeneratedImages] = useState<ImagePreview[]>([]);
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  // Everything made in this visit, newest first; the chosen one is shown large.
+  const [results, setResults] = useState<ClipInfo[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState('');
   const [createAlbumOpen, setCreateAlbumOpen] = useState(false);
   const [albumName, setAlbumName] = useState('');
@@ -103,6 +87,17 @@ export default function CreatePanel() {
     setAlbumName('');
     setAlbumDescription('');
     setCreateAlbumOpen(false);
+  };
+
+  /** Puts an image's model, prompt, size and resolution back in the form. */
+  const reuseImage = (image: ClipInfo) => {
+    const model = createModels.find((entry) => entry.id === image.model);
+    if (model) setSelectedModel(model);
+    setPrompt(image.prompt);
+    const preset = Object.keys(sizePresetToAspectRatio).find((label) => sizePresetToAspectRatio[label] === image.aspectRatio);
+    if (preset) setSizePreset(preset);
+    if (image.resolution) setResolution(image.resolution);
+    document.getElementById('create-prompt')?.focus();
   };
 
   const handleGenerate = async () => {
@@ -128,16 +123,24 @@ export default function CreatePanel() {
 
       const response = await generateImage(payload);
 
-      const newImages = response.images.map((url) => ({
+      const createdAt = new Date().toISOString();
+      const newImages: ClipInfo[] = response.images.map((url) => ({
         id: crypto.randomUUID(),
+        kind: 'image',
         url,
         prompt,
-        model: selectedModel.name,
+        model: selectedModel.id,
+        modelName: selectedModel.name,
+        maker: selectedModel.maker,
         provider: providerName(selectedModel.provider),
-        aspect_ratio: sizePreset,
+        resolution: payload.resolution ? resolution : null,
+        aspectRatio: payload.aspect_ratio,
+        createdAt,
       }));
 
-      setGeneratedImages(newImages);
+      setResults((previous) => [...newImages, ...previous]);
+      setSelectedId(newImages[0]?.id ?? null);
+      setHistoryTab('Image');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Image generation failed';
       setGenerationError(message);
@@ -245,177 +248,73 @@ export default function CreatePanel() {
           </FieldGroup>
         </ControlsCard>
 
-        {/* ── Right Panel: Gallery ── */}
-        <div className="flex-1 min-w-0 space-y-4">
-          {/* Gallery Tabs */}
-          <div className="flex items-center gap-1 border-b border-zinc-800 overflow-x-auto scrollbar-none">
-            {galleryTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeGalleryTab === tab.label;
-              return (
-                <button
-                  key={tab.label}
-                  onClick={() => setActiveGalleryTab(tab.label)}
-                  className={cn(
-                    'flex items-center gap-2 px-4 py-3 text-sm font-semibold whitespace-nowrap border-b-2 transition-all',
-                    isActive
-                      ? 'border-blue-500 text-white'
-                      : 'border-transparent text-zinc-500 hover:text-zinc-300'
-                  )}
-                >
-                  <Icon size={14} />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Search + Filters */}
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="text"
-                placeholder="Search image by prompt and similarity"
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-xl py-2.5 pl-9 pr-4 text-sm text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-600 transition-colors"
+        {/* ── Right Panel: what was made, or where it will appear ── */}
+        <HistoryPanel
+          tab={historyTab}
+          onTabChange={setHistoryTab}
+          tabs={IMAGE_HISTORY_TABS}
+          searchable={historyTab === 'Image' ? results.length > 0 : albums.length > 0}
+        >
+          {historyTab === 'Image' &&
+            (results.length > 0 || isGenerating ? (
+              <ClipPreview
+                clips={results}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onDelete={(deleted) => setResults((previous) => previous.filter((item) => item.id !== deleted.id))}
+                onReuse={reuseImage}
+                tool="create"
+                busy={isGenerating ? { label: `Creating ${numImages} image${numImages === 1 ? '' : 's'} with ${selectedModel.name}…` } : null}
               />
-            </div>
-            <button className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 text-sm font-semibold px-4 py-2.5 rounded-xl transition-all shrink-0">
-              <SlidersHorizontal size={14} />
-              Filters
-            </button>
-            <button title="Starred" aria-label="Starred" className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-500 hover:text-yellow-400 hover:border-zinc-600 transition-all shrink-0">
-              <Star size={16} />
-            </button>
-          </div>
+            ) : (
+              <HistoryEmptyState
+                icon={ImageIcon}
+                title="No images yet"
+                body="Describe an image and press Create. It will appear here, large, with its details."
+                action={{ label: 'Write a prompt', onClick: () => document.getElementById('create-prompt')?.focus() }}
+              />
+            ))}
 
-          {/* Private creations banner */}
-          <div className="flex items-center justify-between gap-4 bg-emerald-950/50 border border-emerald-800/50 rounded-xl px-4 py-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <CheckCircle2 size={18} className="text-emerald-400 shrink-0 mt-0.5" />
-              <p className="text-sm text-zinc-300">
-                Your private creations will be stored for{' '}
-                <span className="font-bold text-white">7 days</span>.{' '}
-                Upgrade now to unlock unlimited private history.
-              </p>
-            </div>
-            <button className="shrink-0 bg-white text-black text-xs font-bold px-4 py-2 rounded-lg hover:bg-zinc-200 transition-colors whitespace-nowrap">
-              Upgrade Now
-            </button>
-          </div>
-
-          {/* Image Gallery */}
-          <AnimatePresence mode="wait">
-            {activeGalleryTab === 'Generation' && (
-              <motion.div
-                key="generation"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="grid grid-cols-1 items-start md:grid-cols-2 xl:grid-cols-3 gap-5"
-              >
-                {generatedImages.length > 0
-                  ? generatedImages.map((image, index) => (
-                      <ResultTile
-                        key={`${image.id}-${index}`}
-                        url={image.url}
-                        alt={`Generated image ${index + 1}`}
-                        ratio={image.aspect_ratio}
-                        onOpen={() => setPreviewIndex(index)}
-                        onDownload={() => void downloadImage(image.url, downloadFileName({ tool: 'create', model: image.model, url: image.url, index }))}
-                      />
-                    ))
-                  : !isGenerating && (
-                      <div className="col-span-full">
-                        <ResultsEmpty
-                          icon={<ImageIcon size={36} strokeWidth={1.5} />}
-                          title="No generated images yet"
-                          hint="Create an image to see results here."
-                        />
-                      </div>
-                    )}
-
-                {/* Placeholders in the requested shape while generating */}
-                {isGenerating &&
-                  Array.from({ length: numImages }).map((_, i) => (
-                    <ResultSkeleton key={`skeleton-${i}`} ratio={sizePreset} label={i === 0 ? 'Generating' : undefined} />
-                  ))}
-              </motion.div>
-            )}
-
-            {activeGalleryTab === 'Albums' && (
-              <motion.div
-                key="albums"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-              >
-                {albums.length > 0 ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-bold text-white">My Albums</h3>
-                      <button
-                        onClick={() => setCreateAlbumOpen(true)}
-                        className="flex items-center gap-2 bg-purple-600 hover:bg-purple-500 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors"
-                      >
-                        <FolderOpen size={14} />
-                        New Album
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                      {albums.map((album) => (
-                        <motion.div
-                          key={album.id}
-                          whileHover={{ y: -4 }}
-                          className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden hover:border-zinc-700 transition-all p-4"
-                        >
-                          <div className="aspect-square rounded-lg bg-zinc-800 flex items-center justify-center mb-3">
-                            <FolderOpen size={32} className="text-zinc-600" />
-                          </div>
-                          <h4 className="text-sm font-bold text-white truncate">{album.name}</h4>
-                          {album.description && (
-                            <p className="text-xs text-zinc-500 mt-1 truncate">{album.description}</p>
-                          )}
-                          <p className="text-xs text-zinc-600 mt-2">{album.imageCount} images</p>
-                        </motion.div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-20 text-zinc-600">
-                    <FolderOpen size={48} strokeWidth={1} className="mb-4" />
-                    <p className="text-base font-semibold">No Albums Yet</p>
-                    <p className="text-sm mt-1 mb-4">Create your first album to organize images.</p>
-                    <button
-                      onClick={() => setCreateAlbumOpen(true)}
-                      className="flex items-center gap-2 bg-purple-600 hover:bg-purple-500 text-white text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
+          {historyTab === 'Album' &&
+            (albums.length > 0 ? (
+              <div className="space-y-4 p-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-zinc-200">My albums</h3>
+                  <button
+                    type="button"
+                    onClick={() => setCreateAlbumOpen(true)}
+                    className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-zinc-600 hover:text-white"
+                  >
+                    <FolderOpen size={13} aria-hidden />
+                    New album
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+                  {albums.map((album) => (
+                    <motion.div
+                      key={album.id}
+                      whileHover={{ y: -4 }}
+                      className="group cursor-pointer overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 p-4 transition-all hover:border-zinc-700"
                     >
-                      <FolderOpen size={14} />
-                      Create Album
-                    </button>
-                  </div>
-                )}
-              </motion.div>
-            )}
-
-            {activeGalleryTab !== 'Generation' && activeGalleryTab !== 'Albums' && (
-              <motion.div
-                key={activeGalleryTab}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="flex flex-col items-center justify-center py-20 text-zinc-600"
-              >
-                <FolderOpen size={48} strokeWidth={1} className="mb-4" />
-                <p className="text-base font-semibold">No {activeGalleryTab} found</p>
-                <p className="text-sm mt-1">Items will appear here once created.</p>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+                      <div className="mb-3 flex aspect-square items-center justify-center rounded-lg bg-zinc-800">
+                        <FolderOpen size={32} className="text-zinc-600" />
+                      </div>
+                      <h4 className="truncate text-sm font-bold text-white">{album.name}</h4>
+                      {album.description && <p className="mt-1 truncate text-xs text-zinc-500">{album.description}</p>}
+                      <p className="mt-2 text-xs text-zinc-600">{album.imageCount} images</p>
+                    </motion.div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <HistoryEmptyState
+                icon={FolderOpen}
+                title="No albums yet"
+                body="Create an album to keep your favorite images together."
+                action={{ label: 'Create album', onClick: () => setCreateAlbumOpen(true) }}
+              />
+            ))}
+        </HistoryPanel>
       </div>
 
       <AnimatePresence>
@@ -554,15 +453,6 @@ export default function CreatePanel() {
         )}
       </AnimatePresence>
 
-      <ImagePreviewModal
-        tool="create"
-        isOpen={previewIndex !== null}
-        onClose={() => setPreviewIndex(null)}
-        images={generatedImages}
-        selectedIndex={previewIndex ?? 0}
-        onNavigate={setPreviewIndex}
-        showToolActions
-      />
     </>
   );
 }

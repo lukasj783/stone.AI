@@ -2,26 +2,12 @@
 /* eslint-disable @next/next/no-img-element -- the source is a local upload or a handed-off image */
 
 import React, { useRef, useState } from 'react';
-import {
-  Upload,
-  Sparkles,
-  Image as ImageIcon,
-  Download,
-  Save,
-  RotateCcw,
-  Wand2,
-  Clock,
-  Info,
-  Maximize2,
-} from 'lucide-react';
-import { ReactCompareSlider, ReactCompareSliderImage } from 'react-compare-slider';
-import ImagePreviewModal from '@/components/ui/ImagePreviewModal';
+import { Upload, Sparkles, Trash2, Wand2, Layers } from 'lucide-react';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
-import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
-import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
 import HandoffNotice from '@/components/workspace/HandoffNotice';
 import {
   ControlsCard,
+  FIELD_BOX,
   Field,
   FieldGroup,
   RunButton,
@@ -30,43 +16,50 @@ import {
   SliderField,
   ToggleRow,
 } from '@/components/workspace/ControlsForm';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
+import { cn } from '@/lib/utils';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
 import { useHandoffImage } from '@/lib/workspace/use-handoff-image';
 
 type UpscaleFactor = '2x' | '4x';
 type OutputFormat = 'PNG' | 'JPG' | 'WEBP';
-type JobState = 'idle' | 'processing' | 'done';
+
+/** The Image tools offer images and albums; Video is for the Video tools. */
+const IMAGE_HISTORY_TABS: readonly HistoryTab[] = ['Image', 'Album'];
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const sizeLabel = (size: { width: number; height: number } | null, scale = 1) =>
   size ? `${size.width * scale} × ${size.height * scale}` : '…';
 
 export default function UpscalePanel() {
-  const [hasImage, setHasImage] = useState(false);
   const [factor, setFactor] = useState<UpscaleFactor>('2x');
   const [format, setFormat] = useState<OutputFormat>('PNG');
   const [quality, setQuality] = useState(90);
   const [faceEnhancement, setFaceEnhancement] = useState(true);
   const [stylePreservation, setStylePreservation] = useState(true);
-  const [jobState, setJobState] = useState<JobState>('idle');
+  const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
+
+  // Every upscale made in this visit, newest first; the chosen one is shown large.
+  const [results, setResults] = useState<ClipInfo[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('Image');
 
   // The size of the source as loaded; the output is that times the factor.
   const [sourceSize, setSourceSize] = useState<{ width: number; height: number } | null>(null);
-  const [viewerOpen, setViewerOpen] = useState(false);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scale = factor === '2x' ? 2 : 4;
 
-  // An image sent from another tool is shown as the source. (Upscaling itself is still simulated.)
+  // An image sent from another tool becomes the source. (Upscaling itself is still simulated.)
   const handoff = useHandoffImage();
-  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [appliedHandoff, setAppliedHandoff] = useState<File | null>(null);
   if (handoff.file && handoff.file !== appliedHandoff) {
     setAppliedHandoff(handoff.file);
     setSourceUrl(handoff.previewUrl);
     setSourceSize(null);
-    setHasImage(true);
-    setJobState('idle');
     setProgress(0);
   }
 
@@ -85,246 +78,211 @@ export default function UpscalePanel() {
     setUploadError(null);
     setSourceUrl(URL.createObjectURL(file));
     setSourceSize(null);
-    setHasImage(true);
-    setJobState('idle');
     setProgress(0);
   };
 
-  const downloadResult = () => {
-    if (!sourceUrl) return;
-    void downloadImage(sourceUrl, downloadFileName({ tool: 'upscale', model: factor, url: sourceUrl, index: 0 }));
+  const clearSource = () => {
+    setSourceUrl(null);
+    setSourceSize(null);
+    setProgress(0);
   };
-
-  const isProcessing = jobState === 'processing';
-  const hasResult = jobState === 'done';
 
   const startUpscale = () => {
-    if (!hasImage || isProcessing) return;
+    if (!sourceUrl || isProcessing) return;
+    const source = sourceUrl;
+    const label = `${factor} · ${format}`;
 
-    setJobState('processing');
+    setIsProcessing(true);
     setProgress(0);
+    setHistoryTab('Image');
 
+    // The step count lives here, not in a state updater, so the result is added exactly once.
+    let step = 0;
     const timer = window.setInterval(() => {
-      setProgress((prev) => {
-        const next = prev + 10;
-        if (next >= 100) {
-          window.clearInterval(timer);
-          setJobState('done');
-          return 100;
-        }
-        return next;
-      });
+      step += 1;
+      setProgress(Math.min(step * 10, 100));
+      if (step < 10) return;
+      window.clearInterval(timer);
+      setIsProcessing(false);
+      const result: ClipInfo = {
+        id: crypto.randomUUID(),
+        kind: 'image',
+        url: source,
+        prompt: '',
+        model: 'upscale',
+        modelName: 'Upscale',
+        mode: label,
+        createdAt: new Date().toISOString(),
+        beforeUrl: source,
+      };
+      setResults((previous) => [result, ...previous]);
+      setSelectedId(result.id);
     }, 250);
   };
 
-  const startNew = () => {
-    setHasImage(false);
-    setSourceUrl(null);
-    setSourceSize(null);
-    setJobState('idle');
-    setProgress(0);
-  };
-
-  const secondaryButton =
-    'flex h-8 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 text-xs font-bold text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
-
   return (
-        <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-5">
-          {/* Left: every setting in one container, Upscale pinned in its footer */}
-          <ControlsCard
-            className="lg:w-80 xl:w-96 shrink-0"
-            footer={
-              <>
-                <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                  <span>Output <span className="font-bold text-zinc-300">{hasImage ? sizeLabel(sourceSize, scale) : '—'}</span></span>
-                  <span className="font-bold text-zinc-300">{format}</span>
-                </div>
-                <RunButton
-                  onClick={startUpscale}
-                  disabled={!hasImage || isProcessing}
-                  ready={hasImage && !isProcessing}
-                  className="bg-blue-600 text-white hover:bg-blue-500"
-                >
-                  {isProcessing ? 'Upscaling...' : 'Upscale Image'}
-                </RunButton>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button type="button" disabled={!hasResult} onClick={downloadResult} className={secondaryButton}>
-                    <Download size={13} />
-                    Download
-                  </button>
-                  <button type="button" disabled={!hasResult} className={secondaryButton}>
-                    <Save size={13} />
-                    Save
-                  </button>
-                  <button type="button" onClick={startNew} className={secondaryButton}>
-                    <RotateCcw size={13} />
-                    New
-                  </button>
-                </div>
-              </>
-            }
-          >
-            <div className="flex items-center gap-2">
-              <Wand2 size={16} className="text-blue-400" />
-              <h2 className="text-sm font-bold text-white">Upscale Settings</h2>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Factor" id="upscale-factor">
-                <Segmented
-                  labelledBy="upscale-factor"
-                  options={['2x', '4x'] as const}
-                  value={factor}
-                  onChange={setFactor}
-                  disabled={isProcessing}
-                />
-              </Field>
-              <Field label="Format" htmlFor="output-format">
-                <SelectField
-                  id="output-format"
-                  value={format}
-                  onChange={(value) => setFormat(value as OutputFormat)}
-                  options={['PNG', 'JPG', 'WEBP']}
-                  disabled={isProcessing}
-                />
-              </Field>
-            </div>
-
-            <SliderField
-              id="quality"
-              label="Quality"
-              value={quality}
-              display={`${quality}%`}
-              min={60}
-              max={100}
-              onChange={setQuality}
-              accentClass="accent-blue-500"
-              disabled={isProcessing}
-            />
-
-            <FieldGroup>
-              <ToggleRow label="Face enhancement" checked={faceEnhancement} onChange={setFaceEnhancement} disabled={isProcessing} />
-              <ToggleRow label="Style preservation" checked={stylePreservation} onChange={setStylePreservation} disabled={isProcessing} />
-              <p className="flex gap-1.5 text-[11px] leading-snug text-zinc-500">
-                <Sparkles size={12} className="mt-px shrink-0 text-blue-400" aria-hidden />
-                For portraits, keep face enhancement on and start at 2x. Use 4x when the source is already sharp.
-              </p>
-            </FieldGroup>
-          </ControlsCard>
-
-          <div className="flex-1 min-w-0 space-y-4">
-              <HandoffNotice handoff={handoff} />
-              <ErrorBanner error={uploadError} onDismiss={() => setUploadError(null)} />
-              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleUpload} />
-              {!hasImage || !sourceUrl ? (
-                <div className="bg-zinc-900/40 border-2 border-dashed border-zinc-700 rounded-2xl p-12 min-h-105 flex flex-col items-center justify-center text-center space-y-4">
-                  <div className="w-18 h-18 rounded-full bg-blue-500/10 flex items-center justify-center">
-                    <Upload className="text-blue-400" size={30} />
-                  </div>
-                  <h2 className="text-white font-bold text-xl">Upload image to upscale</h2>
-                  <p className="text-zinc-500 text-sm">Supports JPG, PNG, WEBP • max 10MB</p>
-                  <div className="flex gap-3">
+    <div className="flex flex-col gap-4">
+      <HandoffNotice handoff={handoff} />
+      <div className="flex min-w-0 flex-1 flex-col gap-5 lg:flex-row">
+        {/* Left: the source and every setting in one container, Upscale pinned in its footer */}
+        <ControlsCard
+          className="lg:w-80 xl:w-96 shrink-0"
+          footer={
+            <>
+              <ErrorBanner error={uploadError} onDismiss={() => setUploadError(null)} compact className="rounded-lg" />
+              <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <span>Output <span className="font-bold text-zinc-300">{sourceUrl ? sizeLabel(sourceSize, scale) : '—'}</span></span>
+                <span className="font-bold text-zinc-300">{format}</span>
+              </div>
+              <RunButton
+                onClick={startUpscale}
+                disabled={!sourceUrl || isProcessing}
+                ready={!!sourceUrl && !isProcessing}
+                className="bg-blue-600 text-white hover:bg-blue-500"
+              >
+                <Wand2 size={16} aria-hidden />
+                {isProcessing ? 'Upscaling...' : 'Upscale Image'}
+              </RunButton>
+            </>
+          }
+        >
+          <Field label="Source image" htmlFor="upscale-upload">
+            <div
+              className={cn(
+                FIELD_BOX,
+                'group relative flex h-36 flex-col items-center justify-center overflow-hidden text-center',
+                !sourceUrl && 'cursor-pointer border-dashed border-zinc-700 hover:border-blue-500/60',
+              )}
+              onClick={() => !sourceUrl && fileInputRef.current?.click()}
+            >
+              {sourceUrl ? (
+                <>
+                  <img
+                    src={sourceUrl}
+                    alt="Source"
+                    onLoad={(event) => {
+                      const { naturalWidth, naturalHeight } = event.currentTarget;
+                      if (naturalWidth && naturalHeight) setSourceSize({ width: naturalWidth, height: naturalHeight });
+                    }}
+                    className="absolute inset-0 h-full w-full object-contain"
+                  />
+                  <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200">
+                    {sizeLabel(sourceSize)}
+                  </span>
+                  <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold transition-colors flex items-center gap-2"
+                      className="rounded-md bg-zinc-900/90 px-2 py-1 text-[10px] font-semibold text-zinc-200 hover:text-white"
                     >
-                      <Upload size={16} />
-                      Upload Image
+                      Replace
                     </button>
-                    <button type="button" className="px-5 py-2.5 rounded-xl border border-zinc-700 text-zinc-300 hover:text-white hover:bg-zinc-800/60 text-sm font-bold transition-colors flex items-center gap-2">
-                      <Clock size={16} />
-                      Select from History
+                    <button
+                      type="button"
+                      onClick={clearSource}
+                      aria-label="Remove the source image"
+                      title="Remove image"
+                      className="rounded-md bg-red-500/80 p-1 text-white hover:bg-red-500"
+                    >
+                      <Trash2 size={12} aria-hidden />
                     </button>
                   </div>
-                </div>
+                </>
               ) : (
-                <div className="bg-zinc-900/40 border border-zinc-800 rounded-2xl p-4 md:p-6 space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                    <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
-                      <div className="px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">Before • {sizeLabel(sourceSize)}</div>
-                      <div className="flex items-center justify-center" style={{ aspectRatio: sourceSize ? sourceSize.width / sourceSize.height : 1 }}>
-                        <img
-                          src={sourceUrl}
-                          alt="Source image"
-                          onLoad={(event) => {
-                            const { naturalWidth, naturalHeight } = event.currentTarget;
-                            if (naturalWidth && naturalHeight) setSourceSize({ width: naturalWidth, height: naturalHeight });
-                          }}
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950">
-                      <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 text-xs font-bold text-zinc-400">
-                        <span>After • {sizeLabel(sourceSize, scale)}</span>
-                        {hasResult && (
-                          <button
-                            type="button"
-                            onClick={() => setViewerOpen(true)}
-                            className="flex items-center gap-1 text-zinc-400 hover:text-white"
-                            aria-label="Open the result full size"
-                          >
-                            <Maximize2 size={12} aria-hidden />
-                            Open
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-center" style={{ aspectRatio: sourceSize ? sourceSize.width / sourceSize.height : 1 }}>
-                        {hasResult ? (
-                          <ReactCompareSlider
-                            style={{ width: '100%', height: '100%' }}
-                            itemOne={<ReactCompareSliderImage src={sourceUrl} alt="Before" style={{ objectFit: 'contain' }} />}
-                            itemTwo={<ReactCompareSliderImage src={sourceUrl} alt="After" style={{ objectFit: 'contain' }} />}
-                          />
-                        ) : isProcessing ? (
-                          <ResultSkeleton ratio={sourceSize ? sourceSize.width / sourceSize.height : 1} label="Upscaling..." progress={progress} className="h-full w-full rounded-none border-0" />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 gap-2">
-                            <ImageIcon size={28} />
-                            <span className="text-xs">Result preview appears here</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="flex gap-1.5 text-[11px] leading-snug text-amber-300/80">
-                    <Info size={12} className="mt-px shrink-0" aria-hidden />
-                    Upscaling isn&apos;t connected yet: this is a preview of the flow, and the result is your original image at its original size.
-                  </p>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-zinc-400">
-                      <span>Upscale Progress</span>
-                      <span>{progress}%</span>
-                    </div>
-                    <progress
-                      value={progress}
-                      max={100}
-                      className="w-full h-2 rounded-full overflow-hidden [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:bg-blue-500 [&::-moz-progress-bar]:bg-blue-500"
-                    />
-                  </div>
-                </div>
+                <>
+                  <Upload size={18} className="mb-1.5 text-zinc-500 transition-colors group-hover:text-blue-400" aria-hidden />
+                  <span className="text-xs font-medium text-zinc-300">Upload image to upscale</span>
+                  <span className="mt-0.5 text-[10px] text-zinc-500">JPG, PNG, WEBP · max 10 MB</span>
+                </>
               )}
-
-              <ImagePreviewModal
-                isOpen={viewerOpen}
-                onClose={() => setViewerOpen(false)}
-                images={hasResult && sourceUrl ? [{
-                  id: 'upscale-result',
-                  url: sourceUrl,
-                  prompt: `Upscale ${factor} (preview: upscaling isn't connected yet)`,
-                  model: `Upscale ${factor}`,
-                  beforeUrl: sourceUrl,
-                }] : []}
-                selectedIndex={0}
-                onNavigate={() => {}}
-                showToolActions
-                tool="upscale"
+              <input
+                id="upscale-upload"
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleUpload}
               />
+            </div>
+          </Field>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Factor" id="upscale-factor">
+              <Segmented
+                labelledBy="upscale-factor"
+                options={['2x', '4x'] as const}
+                value={factor}
+                onChange={setFactor}
+                disabled={isProcessing}
+              />
+            </Field>
+            <Field label="Format" htmlFor="output-format">
+              <SelectField
+                id="output-format"
+                value={format}
+                onChange={(value) => setFormat(value as OutputFormat)}
+                options={['PNG', 'JPG', 'WEBP']}
+                disabled={isProcessing}
+              />
+            </Field>
           </div>
-        </div>
+
+          <SliderField
+            id="quality"
+            label="Quality"
+            value={quality}
+            display={`${quality}%`}
+            min={60}
+            max={100}
+            onChange={setQuality}
+            accentClass="accent-blue-500"
+            disabled={isProcessing}
+          />
+
+          <FieldGroup>
+            <ToggleRow label="Face enhancement" checked={faceEnhancement} onChange={setFaceEnhancement} disabled={isProcessing} />
+            <ToggleRow label="Style preservation" checked={stylePreservation} onChange={setStylePreservation} disabled={isProcessing} />
+            <p className="flex gap-1.5 text-[11px] leading-snug text-zinc-500">
+              <Sparkles size={12} className="mt-px shrink-0 text-blue-400" aria-hidden />
+              For portraits, keep face enhancement on and start at 2x. Use 4x when the source is already sharp.
+            </p>
+          </FieldGroup>
+        </ControlsCard>
+
+        {/* Right: what was made, or where it will appear */}
+        <HistoryPanel
+          tab={historyTab}
+          onTabChange={setHistoryTab}
+          tabs={IMAGE_HISTORY_TABS}
+          searchable={historyTab === 'Image' && results.length > 0}
+        >
+          {historyTab === 'Image' &&
+            (results.length > 0 || isProcessing ? (
+              <ClipPreview
+                clips={results}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
+                onDelete={(deleted) => setResults((previous) => previous.filter((item) => item.id !== deleted.id))}
+                tool="upscale"
+                busy={isProcessing ? { label: `Upscaling ${factor}…`, progress } : null}
+              />
+            ) : (
+              <HistoryEmptyState
+                icon={Wand2}
+                title={sourceUrl ? 'Ready to upscale' : 'No upscales yet'}
+                body={
+                  sourceUrl
+                    ? 'Choose a factor and press Upscale Image. The result will appear here, with the original to compare.'
+                    : 'Upload an image on the left. The upscaled result will appear here, with the original to compare.'
+                }
+                action={sourceUrl ? undefined : { label: 'Upload an image', onClick: () => fileInputRef.current?.click() }}
+              />
+            ))}
+          {historyTab === 'Album' && (
+            <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite images are coming soon." />
+          )}
+        </HistoryPanel>
+      </div>
+    </div>
   );
 }

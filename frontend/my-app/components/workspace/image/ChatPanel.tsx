@@ -3,29 +3,13 @@
 import { readApiError } from '@/lib/api/errors';
 import React, { useEffect, useState, useRef } from 'react';
 import { HighlightTextarea } from "@/components/ui/HighlightTextarea";
-import ImagePreviewModal, { type ImagePreview } from "@/components/ui/ImagePreviewModal";
-import {
-  Upload,
-  MessageSquare,
-  Image as ImageIcon,
-  Sparkles,
-  Plus,
-  Info,
-  ArrowRight,
-  X,
-  Loader,
-  CheckCircle,
-  Download,
-  Maximize2,
-  Zap,
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import Link from 'next/link';
+import { Upload, Image as ImageIcon, Sparkles, Plus, X, Loader, Layers, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listStoryboardModels } from '@/lib/api/image-generation';
 import { providerName, storyboardChoices, type ImageModelChoice } from '@/lib/workspace/image-models';
-import { downloadFileName, downloadImage } from '@/lib/workspace/image-files';
-import { ResultSkeleton } from '@/components/workspace/image/ResultTile';
+import type { ClipInfo } from '@/lib/workspace/video-clips';
+import { HistoryEmptyState, HistoryPanel, type HistoryTab } from '@/components/workspace/video/HistoryPanel';
+import { ClipPreview } from '@/components/workspace/video/ClipPreview';
 import ImageModelPicker from '@/components/workspace/image/ImageModelPicker';
 import { supabase } from '@/lib/supabaseClient';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
@@ -55,6 +39,9 @@ const chatModels: ImageModelChoice[] = [
 const CHAT_MODEL_IDS = new Set(chatModels.map((model) => model.id));
 const DEFAULT_CHAT_MODEL = chatModels[1]; // Nano Banana 2 on Replicate
 
+/** The Image tools offer images and albums; Video is for the Video tools. */
+const IMAGE_HISTORY_TABS: readonly HistoryTab[] = ['Image', 'Album'];
+
 const sizePresetToAspectRatio: Record<string, string> = {
   'Classic (4:3)': '4:3',
   'Square (1:1)': '1:1',
@@ -77,18 +64,12 @@ export default function ChatPanel() {
   const [sizePreset, setSizePreset] = useState('Classic (4:3)');
   const [resolution, setResolution] = useState('1K');
   const [uploadedImages, setUploadedImages] = useState<Array<{url: string, file: File | null, tag: string, supabaseUrl?: string}>>([]);
-  const [chatHistory, setChatHistory] = useState<Array<{ role: 'user' | 'assistant'; content: string; image?: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | Error | null>(null);
-  const [generatedImages, setGeneratedImages] = useState<string[]>([]);
-  const [activePreviewIndex, setActivePreviewIndex] = useState(0);
-  const [showOriginal, setShowOriginal] = useState(false);
-  const [lastPrompt, setLastPrompt] = useState('');
-
-  // Modal Preview states
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewImages, setPreviewImages] = useState<ImagePreview[]>([]);
-  const [previewIndex, setPreviewIndex] = useState(0);
+  // Every edit made in this visit, newest first; the chosen one is shown large.
+  const [results, setResults] = useState<ClipInfo[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [historyTab, setHistoryTab] = useState<HistoryTab>('Image');
 
   // Add the storyboard's edit models. If the list can't load, the panel's own models still work.
   useEffect(() => {
@@ -99,28 +80,15 @@ export default function ChatPanel() {
     return () => { active = false; };
   }, []);
 
-  const openPreview = (type: 'uploaded' | 'generated', index: number) => {
-    let images: ImagePreview[] = [];
-    if (type === 'uploaded') {
-      images = uploadedImages.map((img, i) => ({
-        id: `up-${i}`,
-        url: img.url,
-        prompt: 'Uploaded Image',
-        model: 'Input',
-      }));
-    } else {
-      images = generatedImages.map((img, i) => ({
-        id: `gen-${i}`,
-        url: img,
-        prompt: lastPrompt || 'Output Image',
-        model: selectedModel.name,
-        provider: providerName(selectedModel.provider),
-        beforeUrl: uploadedImages[0]?.url,
-      }));
-    }
-    setPreviewImages(images);
-    setPreviewIndex(index);
-    setPreviewOpen(true);
+  /** Puts an edit's model, prompt and size back in the form; the input images stay as they are. */
+  const reuseEdit = (edit: ClipInfo) => {
+    const model = models.find((entry) => entry.id === edit.model);
+    if (model) setSelectedModel(model);
+    setMessage(edit.prompt);
+    const preset = Object.keys(sizePresetToAspectRatio).find((label) => sizePresetToAspectRatio[label] === edit.aspectRatio);
+    if (preset) setSizePreset(preset);
+    if (edit.resolution) setResolution(edit.resolution);
+    document.getElementById('chat-prompt')?.focus();
   };
 
   // Handle file upload
@@ -208,14 +176,24 @@ export default function ChatPanel() {
       const data = await response.json();
       const imageUrls = data.images || (Array.isArray(data) ? data : []);
       if (imageUrls.length > 0) {
-        setGeneratedImages(imageUrls);
-        setActivePreviewIndex(0);
-        setLastPrompt(message);
-        setChatHistory([
-          ...chatHistory,
-          { role: 'user', content: message, image: uploadedImages[0].url },
-          { role: 'assistant', content: `Generated ${imageUrls.length} image(s) using ${selectedModel.name}` },
-        ]);
+        const createdAt = new Date().toISOString();
+        const edits: ClipInfo[] = (imageUrls as string[]).map((url) => ({
+          id: crypto.randomUUID(),
+          kind: 'image',
+          url,
+          prompt: message,
+          model: selectedModel.id,
+          modelName: selectedModel.name,
+          maker: selectedModel.maker,
+          provider: providerName(selectedModel.provider),
+          resolution: payload.resolution ?? null,
+          aspectRatio: payload.aspect_ratio,
+          createdAt,
+          beforeUrl: uploadedImages[0]?.url,
+        }));
+        setResults((previous) => [...edits, ...previous]);
+        setSelectedId(edits[0]?.id ?? null);
+        setHistoryTab('Image');
         setMessage('');
       } else {
         throw new Error('No images generated');
@@ -232,20 +210,11 @@ export default function ChatPanel() {
     <div className="flex flex-col gap-5">
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Header Row */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="text-zinc-400" size={20} />
-              <h1 className="text-lg font-bold text-white">Chat to Edit</h1>
-              <Info size={14} className="text-zinc-500 cursor-pointer hover:text-zinc-300" />
-            </div>
-          </div>
-
           {/* Main Content Grid */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 flex-1 min-h-0">
+          <div className="flex flex-col lg:flex-row gap-5 flex-1 min-h-0">
             {/* Left Panel: every input in one container, Generate pinned in its footer */}
             <ControlsCard
-              className="xl:col-span-4"
+              className="lg:w-80 xl:w-96 shrink-0"
               footer={
                 <>
                   <ErrorBanner error={error} onDismiss={() => setError(null)} compact className="rounded-lg" />
@@ -352,6 +321,7 @@ export default function ChatPanel() {
               <Field label="Prompt">
                 <div className={cn(FIELD_BOX, 'h-28 overflow-hidden focus-within:border-zinc-600')}>
                   <HighlightTextarea
+                    id="chat-prompt"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     tags={uploadedImages.map((img) => img.tag)}
@@ -392,210 +362,38 @@ export default function ChatPanel() {
               </FieldGroup>
             </ControlsCard>
 
-            {/* Right Panel - Output Preview & History */}
-            <div className="xl:col-span-8 flex flex-col gap-4">
-              {/* Output Preview Display */}
-              <div className="w-full h-100 border border-zinc-800 rounded-2xl relative flex flex-col items-center justify-center p-1 bg-zinc-950/50">
-                {isLoading && (
-                  <ResultSkeleton ratio={sizePreset} label="Generating output..." className="h-full max-w-full" />
-                )}
-
-                {!isLoading && generatedImages.length === 0 && (
-                  <div className="flex flex-col items-center text-center space-y-5 max-w-sm">
-                    <div className="relative">
-                      <div className="w-24 h-24 rounded-full bg-zinc-900 flex items-center justify-center border border-zinc-800">
-                        <ImageIcon size={32} className="text-zinc-600" />
-                      </div>
-                      <div className="absolute -top-1 -right-1 w-7 h-7 bg-zinc-800 rounded-full flex items-center justify-center border border-zinc-700">
-                        <Sparkles size={14} className="text-zinc-400" />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <h3 className="text-lg font-bold text-white">Output Preview</h3>
-                      <p className="text-sm text-zinc-400">Your edited images will appear here once generated.</p>
-                    </div>
-                  </div>
-                )}
-
-                {!isLoading && generatedImages.length > 0 && (
-                  <div className="w-full h-full flex flex-col items-center justify-between p-2">
-                    {/* Main Image View with Hover Actions */}
-                    <div className="relative group flex-1 w-full flex items-center justify-center min-h-0">
-                      <button
-                        type="button"
-                        onClick={() => openPreview('generated', activePreviewIndex)}
-                        aria-label="Open the result full size"
-                        className="flex h-full w-full items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        <img
-                          src={showOriginal && uploadedImages[0] ? uploadedImages[0].url : generatedImages[activePreviewIndex]}
-                          alt={lastPrompt ? `Edit: ${lastPrompt}` : 'Edited image'}
-                          className="max-h-full max-w-full object-contain rounded-xl border border-zinc-700 shadow-2xl transition-all"
-                        />
-                      </button>
-
-                      {/* Floating Action Bar */}
-                      <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200">
-                        <button
-                          type="button"
-                          title="Download"
-                          aria-label="Download the result"
-                          className="p-2.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg border border-zinc-700 backdrop-blur-md shadow-lg transition-colors"
-                          onClick={() => {
-                            const url = generatedImages[activePreviewIndex];
-                            void downloadImage(url, downloadFileName({ tool: 'chat-edit', model: selectedModel.name, url, index: activePreviewIndex }));
-                          }}
-                        >
-                          <Download size={16} />
-                        </button>
-                        <button
-                          type="button"
-                          title="View full size"
-                          aria-label="Open the result full size"
-                          className="p-2.5 bg-zinc-900/80 hover:bg-zinc-800 text-white rounded-lg border border-zinc-700 backdrop-blur-md shadow-lg transition-colors"
-                          onClick={() => openPreview('generated', activePreviewIndex)}
-                        >
-                          <Maximize2 size={16} />
-                        </button>
-                      </div>
-
-                      {/* Compare Toggle */}
-                      {uploadedImages.length > 0 && (
-                        <button
-                          type="button"
-                          className="absolute top-4 left-4 px-3 py-1.5 bg-zinc-900/80 hover:bg-zinc-800 text-xs font-semibold text-white rounded-lg border border-zinc-700 backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
-                          onPointerDown={() => setShowOriginal(true)}
-                          onPointerUp={() => setShowOriginal(false)}
-                          onPointerLeave={() => setShowOriginal(false)}
-                          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') setShowOriginal(true); }}
-                          onKeyUp={() => setShowOriginal(false)}
-                          onBlur={() => setShowOriginal(false)}
-                        >
-                          {showOriginal ? 'Original' : 'Hold to View Original'}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Multi-image Thumbnail Row */}
-                    {generatedImages.length > 1 && (
-                      <div className="flex items-center gap-2 mt-4 px-4 overflow-x-auto w-full justify-center">
-                        {generatedImages.map((img, idx) => (
-                          <img
-                            key={idx}
-                            src={img}
-                            alt={`Generation ${idx + 1}`}
-                            className={cn(
-                              "w-12 h-12 rounded-lg object-cover cursor-pointer transition-all border-2",
-                              idx === activePreviewIndex 
-                                ? "border-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]" 
-                                : "border-zinc-700 hover:border-zinc-500 opacity-60 hover:opacity-100"
-                            )}
-                            onClick={() => setActivePreviewIndex(idx)}
-                          />
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2 text-green-400 text-sm bg-green-900/20 px-3 py-1.5 rounded-full border border-green-800/30 mt-4 shrink-0">
-                      <CheckCircle size={16} />
-                      Successfully generated {generatedImages.length} image(s)!
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Editing History Section */}
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        {/* New Image Card */}
-                        <div className="w-16 h-16 rounded-lg border border-zinc-700 bg-zinc-900 flex flex-col items-center justify-center gap-1 cursor-pointer hover:border-zinc-500 transition-colors"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          <Plus size={16} className="text-zinc-400" />
-                          <span className="text-[10px] text-zinc-500">New Image</span>
-                        </div>
-
-                        {/* Uploaded thumbnails */}
-                        {uploadedImages.map((img, idx) => (
-                          <div 
-                            key={`up-${idx}`} 
-                            className="relative cursor-pointer transition-transform hover:scale-105"
-                            onClick={() => openPreview('uploaded', idx)}
-                          >
-                            <img
-                              src={img.url}
-                              alt="Uploaded"
-                              className="w-16 h-16 rounded-lg object-cover border border-zinc-700 hover:border-blue-500"
-                            />
-                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-[9px] text-zinc-400 bg-zinc-900 px-1 rounded pointer-events-none">Uploaded</span>
-                          </div>
-                        ))}
-
-                        {/* Generated thumbnails */}
-                        {generatedImages.map((img, idx) => (
-                          <div 
-                            key={`gen-${idx}`} 
-                            className="relative cursor-pointer transition-transform hover:scale-105"
-                            onClick={() => openPreview('generated', idx)}
-                          >
-                            <img
-                              src={img}
-                              alt={`Generated ${idx + 1}`}
-                              className="w-16 h-16 rounded-lg object-cover border border-zinc-700 hover:border-blue-500 transition-colors"
-                            />
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Editing History Link */}
-                      <Link
-                        href="#"
-                        className="text-sm text-zinc-400 hover:text-white flex items-center gap-1 transition-colors"
-                      >
-                        Editing History
-                        <ArrowRight size={14} />
-                      </Link>
-                    </div>
-                  </div>
-            </div>
+            {/* Right Panel: what was made, or where it will appear */}
+            <HistoryPanel
+              tab={historyTab}
+              onTabChange={setHistoryTab}
+              tabs={IMAGE_HISTORY_TABS}
+              searchable={historyTab === 'Image' && results.length > 0}
+            >
+              {historyTab === 'Image' &&
+                (results.length > 0 || isLoading ? (
+                  <ClipPreview
+                    clips={results}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onDelete={(deleted) => setResults((previous) => previous.filter((item) => item.id !== deleted.id))}
+                    onReuse={reuseEdit}
+                    tool="chat-edit"
+                    busy={isLoading ? { label: `Editing with ${selectedModel.name}…` } : null}
+                  />
+                ) : (
+                  <HistoryEmptyState
+                    icon={ImageIcon}
+                    title="No edits yet"
+                    body="Upload an image and say how to change it. The result will appear here, try now."
+                    action={{ label: 'Upload an image', onClick: () => fileInputRef.current?.click() }}
+                  />
+                ))}
+              {historyTab === 'Album' && (
+                <HistoryEmptyState icon={Layers} title="No albums yet" body="Albums for collecting your favorite images are coming soon." />
+              )}
+            </HistoryPanel>
           </div>
-
-          {/* Chat History Messages */}
-            {chatHistory.length > 0 && (
-              <div className="xl:col-span-12 max-h-48 overflow-y-auto space-y-2 bg-zinc-900/50 rounded-xl p-4 border border-zinc-800">
-                <AnimatePresence>
-                  {chatHistory.map((msg, idx) => (
-                    <motion.div
-                      key={idx}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div className={`max-w-xs px-4 py-2 rounded-lg ${
-                        msg.role === 'user'
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-zinc-800 text-zinc-200'
-                      }`}>
-                        <p className="text-sm">{msg.content}</p>
-                      </div>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </div>
-            )}
-
-          <ImagePreviewModal
-            isOpen={previewOpen}
-            onClose={() => setPreviewOpen(false)}
-            images={previewImages}
-            selectedIndex={previewIndex}
-            onNavigate={(index) => setPreviewIndex(index)}
-            showToolActions
-            tool="chat-edit"
-          />
-        </div>
+    </div>
       </div>
   );
 }

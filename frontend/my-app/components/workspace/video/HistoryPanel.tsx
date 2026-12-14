@@ -20,18 +20,19 @@ interface ControlsProps {
   tab: HistoryTab;
   onTabChange: (tab: HistoryTab) => void;
   searchable: boolean;
+  tabs: readonly HistoryTab[];
   className?: string;
 }
 
 /** The Video, Image and Album switch with a short search and filters, sized to fit beside the tool tabs. */
-function HistoryControls({ tab, onTabChange, searchable, className }: ControlsProps): JSX.Element {
+function HistoryControls({ tab, onTabChange, searchable, tabs, className }: ControlsProps): JSX.Element {
   const noun = TABS.find((entry) => entry.id === tab)?.noun ?? 'assets';
   const idleTitle = searchable ? undefined : `No ${noun} to search yet`;
 
   return (
     <div className={cn('items-center gap-1.5', className)}>
       <div role="tablist" aria-label="Results" className="flex rounded-lg border border-zinc-800 bg-zinc-900/60 p-0.5">
-        {TABS.map(({ id, Icon }) => (
+        {TABS.filter((entry) => tabs.includes(entry.id)).map(({ id, Icon }) => (
           <button
             key={id}
             type="button"
@@ -70,8 +71,10 @@ function HistoryControls({ tab, onTabChange, searchable, className }: ControlsPr
   );
 }
 
+const ALL_TABS: readonly HistoryTab[] = ['Video', 'Image', 'Album'];
+
 /**
- * The right-hand panel of the Video tools. Its Video, Image and Album switch and search sit at
+ * The right-hand panel of the Video and Image tools. Its Video, Image and Album switch and search sit at
  * the right end of the tool tab bar on wide screens (1280px and up), so the panel starts level
  * with the controls beside it; on narrower screens they sit above the panel. The search and
  * filters are disabled while the open tab has nothing to search.
@@ -80,6 +83,7 @@ export function HistoryPanel({
   tab,
   onTabChange,
   searchable,
+  tabs = ALL_TABS,
   bodyClassName,
   children,
 }: {
@@ -87,10 +91,12 @@ export function HistoryPanel({
   onTabChange: (tab: HistoryTab) => void;
   /** Whether the open tab has anything to search or filter. */
   searchable: boolean;
+  /** Which of Video, Image and Album to offer; all three when not given. */
+  tabs?: readonly HistoryTab[];
   bodyClassName?: string;
   children: ReactNode;
 }): JSX.Element {
-  const controls = { tab, onTabChange, searchable };
+  const controls = { tab, onTabChange, searchable, tabs };
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3">
       <TabBarPortal>

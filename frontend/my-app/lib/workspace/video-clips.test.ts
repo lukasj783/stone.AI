@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clipFacts, clipFromHistoryRow, makerName, timeAgo, type ClipInfo } from './video-clips.ts';
+import { clipFacts, clipFromHistoryRow, clipMaker, makerName, timeAgo, type ClipInfo } from './video-clips.ts';
 
 const base: ClipInfo = { id: '1', url: 'https://x/v.mp4', model: 'alibaba/happywan/text-to-video', modelName: 'HappyWan', prompt: 'a cat' };
 
@@ -44,4 +44,11 @@ test('clipFromHistoryRow keeps a saved generation, dropping an aspect ratio the 
   // An unknown model keeps its id as its name; a row without a video is skipped.
   assert.equal(clipFromHistoryRow(row, () => undefined)?.modelName, 'alibaba/wan-3.0/image-to-video');
   assert.equal(clipFromHistoryRow({ ...row, result_video_url: null }, () => undefined), null);
+});
+
+test('image results list their pixel size, and a named maker wins over the model id', () => {
+  assert.deepEqual(clipFacts({ ...base, kind: 'image', resolution: '2K', dimensions: '1024 × 768', aspectRatio: '4:3' }), ['2K', '1024 × 768', '4:3']);
+  assert.equal(clipMaker({ model: 'nanobanana', maker: 'Google' }), 'Google');
+  assert.equal(clipMaker({ model: 'bytedance/seedream-v4.5' }), 'ByteDance');
+  assert.equal(clipMaker({ model: 'nanobanana' }), undefined);
 });

@@ -206,3 +206,8 @@ class AssetDeleteRequest(BaseModel):
 
 class BatchDeleteRequest(BaseModel):
     items: list[AssetDeleteRequest]
+
+
+class ResultDeleteRequest(BaseModel):
+    """A result to delete, by the URL the page shows for it."""
+    url: str

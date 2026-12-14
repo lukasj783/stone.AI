@@ -44,6 +44,18 @@ export async function batchDeleteImages(items: { id: number; url: string }[]): P
 }
 
 
+/** Deletes an image a tool made, and its saved copy, by the URL the page shows for it. */
+export async function deleteImageResult(url: string): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/api/image/delete-result`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+
+  if (!response.ok) return readApiError(response, 'Failed to delete the image');
+}
+
+
 export async function generateImage(payload: CreateImageRequest): Promise<CreateImageResponse> {
   const response = await fetch(`${getApiBaseUrl()}/api/image/generate`, {
     method: 'POST',

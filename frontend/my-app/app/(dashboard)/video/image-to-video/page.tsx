@@ -506,7 +506,7 @@ export default function ImageToVideoPage() {
                 </div>
               )}
               {clips.length > 0 ? (
-                <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} onReuse={reuseClip} />
+                <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} onDelete={(deleted) => setClips((current) => current.filter((item) => item.id !== deleted.id))} onReuse={reuseClip} />
               ) : isHistoryLoading ? (
                 <p className="pt-16 text-center text-sm text-zinc-500">Loading recent videos…</p>
               ) : (

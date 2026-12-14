@@ -18,6 +18,7 @@ from schemas.video_generation import (
     CreateLipsyncRequest,
     CreateLipsyncResponse,
     BatchDeleteRequest,
+    ResultDeleteRequest,
     RetryFailedShotVideosRequest,
     ShotVideoBatchResponse,
     ShotVideoItem,
@@ -488,6 +489,27 @@ def batch_delete_assets(payload: BatchDeleteRequest):
             print(f"Failed to process delete for video {item.id}: {e}")
             
     return {"message": "Batch delete processed"}
+
+
+OUTPUT_VIDEOS_PATH = "/storage/v1/object/public/output-videos/"
+
+
+@router.post("/delete-result")
+def delete_video_result(payload: ResultDeleteRequest) -> dict[str, int]:
+    """Deletes a clip a Video tool made, by its URL: its saved rows, and its file when it is stored here."""
+    supabase = get_supabase_client()
+    if not supabase:
+        raise HTTPException(status_code=500, detail="Supabase client not configured")
+    try:
+        if OUTPUT_VIDEOS_PATH in payload.url:
+            try:
+                supabase.storage.from_("output-videos").remove([extract_storage_filename(payload.url)])
+            except Exception as error:
+                print(f"Failed to delete {payload.url} from storage: {error}")
+        result = supabase.table("video_generations").delete().eq("result_video_url", payload.url).execute()
+        return {"deleted": len(result.data or [])}
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Failed to delete the clip: {error}") from error
 
 
 def log_video_to_supabase(request: CreateVideoRequest, url: str):

@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Uploa
 from core.supabase_client import get_supabase_client
 from schemas.image_generation import (
     BatchDeleteRequest,
+    ResultDeleteRequest,
     CreateImageRequest,
     CreateImageResponse,
 )
@@ -17,7 +18,11 @@ from services.environment_text_to_image import (
 )
 from services.huggingface_service import HuggingFaceServiceError, hf_face_swap, hf_multiple_angle
 from services.image_generation_service import generate_provider_images
-from services.image_generation_storage import extract_storage_filename, log_generation_to_supabase
+from services.image_generation_storage import (
+    delete_image_result,
+    extract_storage_filename,
+    log_generation_to_supabase,
+)
 from services.replicate_service import ReplicateConfigurationError
 from services.visual_style import (
     resolve_scene_visual_style,
@@ -86,6 +91,19 @@ def batch_delete_assets(payload: BatchDeleteRequest) -> dict[str, str]:
             print(f"Failed to process delete for image {item.id}: {error}")
 
     return {"message": "Batch delete processed"}
+
+
+@router.post("/delete-result")
+def delete_result(payload: ResultDeleteRequest) -> dict[str, int]:
+    """Deletes an image an Image tool made, by the URL the page shows for it."""
+    supabase = get_supabase_client()
+    if not supabase:
+        raise HTTPException(status_code=500, detail="Supabase client not configured")
+    try:
+        return {"deleted": delete_image_result(supabase, payload.url)}
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Failed to delete the image: {error}") from error
+
 
 @router.post("/generate-with-image", response_model=CreateImageResponse)
 async def generate_image_with_file(

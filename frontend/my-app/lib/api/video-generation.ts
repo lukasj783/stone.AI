@@ -160,6 +160,17 @@ export async function batchDeleteVideos(items: { id: number; url: string }[]): P
   if (!response.ok) return readApiError(response, 'Failed to delete videos');
 }
 
+/** Deletes a clip a Video tool made, and its saved record, by its URL. */
+export async function deleteVideoResult(url: string): Promise<void> {
+  const response = await fetch(`${getApiBaseUrl()}/api/video/delete-result`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+
+  if (!response.ok) return readApiError(response, 'Failed to delete the clip');
+}
+
 /** Stores an image, video or audio file used as a text-to-video reference; returns its public URL. */
 export async function uploadVideoReference(file: File, kind: 'image' | 'video' | 'audio'): Promise<string> {
   const formData = new FormData();

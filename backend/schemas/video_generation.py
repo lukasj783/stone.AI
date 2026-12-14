@@ -220,6 +220,11 @@ class BatchDeleteRequest(BaseModel):
     items: list[AssetDeleteRequest]
 
 
+class ResultDeleteRequest(BaseModel):
+    """A result to delete, by the URL the page shows for it."""
+    url: str
+
+
 class LipsyncModel(str, Enum):
     infinitetalk_fast = "wavespeed-ai/infinitetalk-fast"
     infinitetalk_fast_multi = "wavespeed-ai/infinitetalk-fast/multi"

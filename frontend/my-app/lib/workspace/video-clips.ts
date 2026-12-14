@@ -1,19 +1,28 @@
 /**
- * A made video clip and what is known about how it was made, for the Video tools' preview:
- * the large player, its details strip and the row of recent clips.
+ * A made video clip or image and what is known about how it was made, for the results preview
+ * of the Video and Image tools: the large player or picture, its details strip and the row of
+ * recent results.
  */
 
 export interface ClipInfo {
   id: string;
+  /** What the URL holds; a video when not given. */
+  kind?: 'video' | 'image';
   url: string;
   /** WaveSpeed model id. */
   model: string;
   modelName: string;
+  /** The model's maker, for models whose id does not name it ("nanobanana"). */
+  maker?: string;
+  /** Who ran the model, "WaveSpeed" or "Replicate", for the image viewer. */
+  provider?: string;
   prompt: string;
   /** "Motion Transfer" or "Lip Sync", where the tool has modes. */
   mode?: string;
   duration?: number | null;
   resolution?: string | null;
+  /** Pixel size, "1024 × 768". */
+  dimensions?: string | null;
   /** Null when the output follows the input's shape. */
   aspectRatio?: string | null;
   /** Null when unknown or when the model makes no audio choice. */
@@ -22,6 +31,8 @@ export interface ClipInfo {
   createdAt?: string | null;
   /** The image the clip started from, when there is one. */
   sourceImageUrl?: string | null;
+  /** The picture before the tool changed it, for holding to compare. */
+  beforeUrl?: string | null;
 }
 
 /** A saved row of the video_generations table. */
@@ -50,12 +61,18 @@ export function makerName(modelId: string): string | undefined {
   return MAKERS[modelId.split('/')[0]?.toLowerCase() ?? ''];
 }
 
+/** The clip's maker: the one it names, else the one its model id names. */
+export function clipMaker(clip: Pick<ClipInfo, 'maker' | 'model'>): string | undefined {
+  return clip.maker || makerName(clip.model);
+}
+
 /** The clip's settings as short labels, in a fixed order: "5s", "1080p", "16:9", "Audio", "3 references". */
 export function clipFacts(clip: ClipInfo): string[] {
   const facts: string[] = [];
   if (clip.mode) facts.push(clip.mode);
   if (clip.duration) facts.push(`${clip.duration}s`);
   if (clip.resolution) facts.push(clip.resolution === '4k' ? '4K' : clip.resolution);
+  if (clip.dimensions) facts.push(clip.dimensions);
   if (clip.aspectRatio) facts.push(clip.aspectRatio);
   if (clip.audio === true) facts.push('Audio');
   if (clip.audio === false) facts.push('No audio');

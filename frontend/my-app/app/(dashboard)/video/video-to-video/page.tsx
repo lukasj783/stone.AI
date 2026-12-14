@@ -434,7 +434,7 @@ export default function VideoToVideoPage() {
           searchable={activeHistoryTab === 'Video' && clips.length > 0}
         >
           {activeHistoryTab === 'Video' && (clips.length > 0 ? (
-            <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} />
+            <ClipPreview clips={clips} selectedId={selectedClipId} onSelect={setSelectedClipId} onDelete={(deleted) => setClips((current) => current.filter((item) => item.id !== deleted.id))} />
           ) : (
             <HistoryEmptyState icon={PlayCircle} title="No videos yet" body="Add your files on the left and generate. Your clips will appear here." />
           ))}
