@@ -7,5 +7,7 @@ import logging
 req = CreateImageRequest(model=ImageModel.seedream45, prompt="test")
 res = CreateImageResponse(model=ImageModel.seedream45, images=["https://i.ibb.co/3s2R1y6/sample.jpg"])
 
-log_generation_to_supabase(req, res)
-print("Finished logging")
+# Writes a row to the real database, so only when run by hand: test runners import this file.
+if __name__ == "__main__":
+    log_generation_to_supabase(req, res)
+    print("Finished logging")

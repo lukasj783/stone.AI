@@ -371,7 +371,7 @@ def _store_generated_video(video_url: str) -> str:
 
 
 SEEDANCE_SHOT_MODEL = "bytedance/seedance-2.0/image-to-video"
-SEEDANCE_SUBMIT_URL = f"https://api.wavespeed.ai/api/v3/{SEEDANCE_SHOT_MODEL}"
+WAVESPEED_API_URL = "https://api.wavespeed.ai/api/v3"
 
 
 def _wavespeed_headers() -> dict[str, str]:
@@ -390,6 +390,34 @@ def _prediction_data(response_data: object) -> dict[str, object]:
     return data
 
 
+class UnconfirmedSubmissionError(WaveSpeedServiceError):
+    """WaveSpeed never answered a paid request, so it may be running: sending it again could pay twice."""
+
+
+def submit_prediction(model: str, payload: dict[str, object]) -> tuple[str, str]:
+    """Start a paid job once and return its id and the URL to ask about it. Never repeats the request."""
+    try:
+        response = requests.post(f"{WAVESPEED_API_URL}/{model}", headers=_wavespeed_headers(), json=payload, timeout=60)
+        response.raise_for_status()
+        data = _prediction_data(response.json())
+    except (requests.HTTPError, requests.ConnectTimeout) as error:
+        raise wavespeed_error_from("Starting the video failed", error) from error
+    except requests.RequestException as error:
+        raise UnconfirmedSubmissionError(
+            "The connection was lost while starting this video, so WaveSpeed may be making it anyway. "
+            "Check your WaveSpeed history before rendering it again."
+        ) from error
+
+    prediction_id = data.get("id")
+    urls = data.get("urls")
+    result_url = urls.get("get") if isinstance(urls, dict) else None
+    if not isinstance(prediction_id, str) or not prediction_id:
+        raise WaveSpeedServiceError("WaveSpeed submission did not return a prediction ID")
+    if not isinstance(result_url, str) or not result_url:
+        result_url = f"{WAVESPEED_API_URL}/predictions/{prediction_id}/result"
+    return prediction_id, result_url
+
+
 def submit_seedance_shot_video(
     image_url: str,
     prompt: str,
@@ -398,7 +426,7 @@ def submit_seedance_shot_video(
     aspect_ratio: str,
     generate_audio: bool,
 ) -> tuple[str, str]:
-    payload = {
+    return submit_prediction(SEEDANCE_SHOT_MODEL, {
         "image": image_url,
         "prompt": prompt,
         "duration": duration,
@@ -406,35 +434,19 @@ def submit_seedance_shot_video(
         "aspect_ratio": aspect_ratio,
         "generate_audio": generate_audio,
         "enable_web_search": False,
-    }
-    try:
-        response = requests.post(SEEDANCE_SUBMIT_URL, headers=_wavespeed_headers(), json=payload, timeout=30)
-        response.raise_for_status()
-        data = _prediction_data(response.json())
-    except requests.RequestException as error:
-        raise wavespeed_error_from("Failed to submit Seedance shot video", error) from error
-
-    prediction_id = data.get("id")
-    urls = data.get("urls")
-    result_url = urls.get("get") if isinstance(urls, dict) else None
-    if not isinstance(prediction_id, str) or not prediction_id:
-        raise WaveSpeedServiceError("WaveSpeed submission did not return a prediction ID")
-    if not isinstance(result_url, str) or not result_url:
-        result_url = f"https://api.wavespeed.ai/api/v3/predictions/{prediction_id}/result"
-    return prediction_id, result_url
+    })
 
 
-def get_seedance_shot_video_result(result_url: str) -> dict[str, object]:
+def get_prediction_result(result_url: str) -> dict[str, object]:
     try:
         response = requests.get(result_url, headers=_wavespeed_headers(), timeout=30)
         response.raise_for_status()
         return _prediction_data(response.json())
     except requests.RequestException as error:
-        raise wavespeed_error_from("Failed to poll Seedance shot video", error) from error
+        raise wavespeed_error_from("Checking the video failed", error) from error
 
 
-def store_seedance_shot_video(video_url: str, project_id: str, shot_id: str, batch_id: str) -> tuple[str, str]:
-    video_bytes = _download_file_bytes(video_url)
+def store_shot_video(video_bytes: bytes, project_id: str, shot_id: str, batch_id: str) -> tuple[str, str]:
     storage_path = f"shot-videos/{project_id}/{shot_id}/{batch_id}_{uuid.uuid4().hex}.mp4"
     public_url = _upload_bytes_to_bucket("output-videos", video_bytes, storage_path, "video/mp4")
     return public_url, storage_path

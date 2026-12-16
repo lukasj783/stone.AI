@@ -25,6 +25,7 @@ ELEVENLABS_MODEL=eleven_v4              # eleven_v4_turbo for low-latency use
 ELEVENLABS_OUTPUT_FORMAT=mp3_44100_128
 ELEVENLABS_MAX_CONCURRENCY=2            # parallel requests; your plan caps this
 AUDIO_STORAGE_BUCKET=output-audio
+ELEVENLABS_STT_MODEL=scribe_v2          # times the lyrics of music video songs
 ```
 
 Apply `supabase/migrations/20261123090000_voice_line_audio.sql` to create the public
@@ -105,6 +106,99 @@ Set `STORYBOARD_FALLBACK=off` in production, or whenever the backend runs as mor
 process: the fallback keeps its work in one process's memory, so another process would report
 its batches as stopped. With it off, starting a batch while Celery is down returns a clear error
 (HTTP 503), and a running batch waits in Redis until the workers come back.
+
+## Music video songs
+
+Apply `supabase/migrations/20261215090000_music_video_songs.sql`, and install `ffmpeg` on the
+machine that runs the API (it must be on `PATH`; it reads the uploaded songs).
+
+A music video project starts on the studio's **Song** page. Uploading a song (10 seconds to
+10 minutes) decodes it for its length, waveform and loudness, then runs four paid steps on a
+worker thread inside the API process:
+
+| Step | Model | Gives | Approximate price |
+|---|---|---|---|
+| `vocals` | WaveSpeed `wavespeed-ai/audio-vocal-isolator` | the voice without the music | $0.001 per second |
+| `structure` | Replicate `cwalo/all-in-one-music-structure-analysis` | BPM, beats, bars, verse/chorus/bridge | $0.12 per song |
+| `lyrics` | ElevenLabs Scribe | the time of every sung word | see your ElevenLabs plan |
+| `director` | Google `gemini-4-neon` | mood, meaning, the video's story and look, an idea per section | under $0.10 per song (estimate) |
+
+The **music director** runs on Google's own API through the `google-genai` SDK, because Neon isn't
+on Replicate. It needs a key from a Google project with billing (Neon has no free tier):
+
+```env
+GEMINI_API_KEY=<your-google-api-key>
+MUSIC_DIRECTOR_MODEL=gemini-4-neon      # optional
+```
+
+`GEMINI_MODEL` is something else: the text model the script tools run on Replicate. The director
+gets a small copy of the song, the sections, the lyrics, the names of the references and the
+user's wishes, with storage at Google switched off (`store=false`). It never supplies times. Its
+proposal is marked `is_outdated` when the sections or lyrics change afterwards.
+
+A step that fails doesn't stop the others. Without `structure`, the tempo comes from the
+samples and the song is cut into 8-bar parts for the user to name. `analyse` repeats only the
+unfinished steps unless told otherwise. Pasted lyrics keep their own wording and take their
+times from the words that were heard; changing them later re-times them for free. Like the
+storyboard fallback this assumes one API process: after a restart an unfinished analysis is
+shown as stopped.
+
+- `GET /api/music-video/{project_id}` the song map and the references
+- `POST /api/music-video/{project_id}/song` multipart: `file`, optional `lyrics`, `language` (`sw` = Swahili)
+- `POST /api/music-video/{project_id}/song/analyse` `{steps?, language?, director_note?}`; `{"steps": ["director"]}` asks only the director again
+- `PATCH /api/music-video/{project_id}/song` `{run_id, sections?, lyric_lines?, user_lyrics?, bpm?, beat_offset?, direction?, confirmed?}`
+- `POST /api/music-video/{project_id}/references` multipart: `kind` (`character|location|object|style|motion`), `file`
+- `PATCH`, `DELETE /api/music-video/{project_id}/references/{reference_id}`
+
+### The shot plan
+
+Once the song map is confirmed, the studio's **Shot Plan** page turns it into shots. The code
+cuts the song on its beats (`services/shot_cuts.py`; 0.5 to 15 seconds a shot, at most 160), and
+`GEMINI_MODEL` then describes the fixed shots in one paid Replicate request: what is seen, who is
+in it, where, the camera, and the type (`performance`, `dance`, `story` or `detail`). The model
+never supplies times. It runs on a worker thread like the song analysis, and a failed run keeps
+the earlier plan.
+
+The user edits the plan, then applies it. Applying writes the project's characters, environments,
+objects, scenes (one per song section) and shots, which Storyboards, Shot List and the Timeline
+use as usual. It generates nothing. Applying again keeps the frames of shots whose picture didn't
+change. If scenes or frames would be lost it answers `applied: false` with the counts, and goes
+ahead only with `confirmed: true`.
+
+- `GET /api/music-video/{project_id}/plan`
+- `POST /api/music-video/{project_id}/plan` `{pacing?, note?}`; `pacing` is `calm`, `balanced` or `fast`
+- `PATCH /api/music-video/{project_id}/plan` `{plan_id, concept?, look?, characters?, places?, objects?, shots?}`
+- `POST /api/music-video/{project_id}/plan/apply` `{plan_id, confirmed?}`
+
+### The shots' videos
+
+Apply `supabase/migrations/20261215100000_shot_videos.sql`. It also adds what the Storyboard Shot
+Video Worker above needs, so `supabase_shot_video_batches.sql` isn't needed any more.
+
+Once the frames are drawn, the studio's **Video Clips** page renders every shot with the WaveSpeed
+model that fits it (`services/shot_methods.py`):
+
+| Method | Used for | Model | Per second (480p / 720p / 1080p) |
+|---|---|---|---|
+| `lip_sync` | `performance` shots where something is sung and the face is visible | `alibaba/happywan/talking-avatar` | $0.0475 / $0.095 / $0.19 |
+| `dance` | `dance` shots, when the Song page has a dance video | `alibaba/happywan/motion-control` | $0.095 / $0.19 / $0.38 |
+| `animate` | everything else | `alibaba/happywan/image-to-video` | $0.0475 / $0.095 / $0.19 |
+
+The user can pick another method per shot. Clips are whole seconds, at least 2, and are trimmed to
+the shot on the timeline. Lip sync hears the separated vocals (or the whole song when there are
+none), cut to the shot. A dance video at least as long as the song is taken as danced to it, so the
+same moment is used; a shorter one carries on from shot to shot and repeats. Clips have no music:
+the song plays on the timeline.
+
+Jobs run on threads inside the API process (`SHOT_RENDER_CONCURRENCY`, default 6), without Redis
+or Celery, and assume one API process. A request is never sent twice: if WaveSpeed didn't answer,
+the shot says so instead. After a restart, jobs WaveSpeed already has are picked up again, and the
+ones that were still waiting are marked as not made. `ffmpeg` and `ffprobe` must be on `PATH`.
+
+- `GET /api/music-video/{project_id}/videos` every shot with its frame, video, method and status
+- `POST /api/music-video/{project_id}/videos` `{resolution?, shot_ids?}`; without `shot_ids`, every shot that has a frame but no video that fits. Paid
+- `POST /api/music-video/{project_id}/videos/stop` cancels the shots still waiting
+- `PATCH /api/music-video/{project_id}/videos/{shot_id}` `{method?, dance_id?}`; no `method` goes back to the automatic choice
 
 ## Objects and Environments (profiles and object sheets)
 

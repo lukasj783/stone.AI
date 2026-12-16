@@ -1,3 +1,4 @@
+import math
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -30,8 +31,11 @@ from schemas.video_generation import (
     ShotTimelineClip,
     ShotTimelineResponse,
 )
+from routers.music_video import missing_migration_message
+from services import music_video_render
 from services.duration_budget import MAX_CLIP_SECONDS, MIN_CLIP_SECONDS
 from services.project_runtime import load_project_runtime
+from services.song_analysis import SongBusyError
 from tasks.shot_video_tasks import submit_shot_video
 from services.wavespeed_service import (
     REFERENCE_KINDS,
@@ -151,6 +155,9 @@ def get_shot_list(project_id: str) -> ShotListResponse:
     try:
         return _shot_list_response(project_id)
     except Exception as error:
+        message = missing_migration_message(error)
+        if message:
+            raise HTTPException(status_code=503, detail=message) from error
         raise HTTPException(status_code=500, detail=f"Failed to load shot list: {error}") from error
 
 
@@ -193,10 +200,17 @@ def add_shot_video_to_timeline(payload: AddShotVideoToTimelineRequest) -> AddSho
         items = _rows(supabase.table("timeline_items").select("start_time, duration").eq("track_id", track_id).execute())
         start_time = max((float(item.get("start_time") or 0) + float(item.get("duration") or 0) for item in items), default=0.0)
         duration = float(asset.get("duration_seconds") or 5)
+        metadata: dict[str, Any] = {"shot_id": payload.shot_id, "source": "shot_list"}
+        shot = _rows(supabase.table("shots").select("metadata").eq("id", payload.shot_id).execute())
+        planned = (shot[0].get("metadata") or {}).get("song_shot") if shot else None
+        if planned:
+            # A shot cut to a song goes where the song needs it, for as long as it does.
+            metadata.update(in_song=True, source_duration=duration)
+            start_time, duration = float(planned["start"]), min(duration, float(planned["end"]) - float(planned["start"]))
         insert_result = _rows(supabase.table("timeline_items").insert({
             "project_id": payload.project_id, "track_id": track_id, "asset_id": payload.asset_id,
             "start_time": start_time, "duration": duration,
-            "metadata": {"shot_id": payload.shot_id, "source": "shot_list"},
+            "metadata": metadata,
         }).execute())
         if not insert_result:
             raise RuntimeError("Failed to add shot video to the timeline")
@@ -246,6 +260,8 @@ def shot_timeline_clips(
             start_time=float(item.get("start_time") or 0),
             duration=float(item.get("duration") or 5),
             label=" · ".join(parts) or "Shot video",
+            in_song=metadata.get("in_song") is True,
+            source_duration=metadata.get("source_duration"),
         ))
     return clips
 
@@ -336,7 +352,8 @@ def _shot_clip_seconds(shot: dict, payload: StartShotVideoBatchRequest) -> int:
     if not payload.use_shot_durations or planned is None:
         return payload.duration
     try:
-        seconds = round(float(planned))
+        # Rounded up: a clip cut to a song has to fill its time, and the rest is trimmed.
+        seconds = math.ceil(float(planned) - 0.01)
     except (TypeError, ValueError):
         return payload.duration
     return min(MAX_CLIP_SECONDS, max(MIN_CLIP_SECONDS, seconds))
@@ -434,7 +451,10 @@ def retry_failed_shot_videos(batch_id: str, payload: RetryFailedShotVideosReques
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase client not configured")
     try:
-        _batch_response(payload.project_id, batch_id)
+        batch = _batch_response(payload.project_id, batch_id)
+        if batch.settings.get("runner") == music_video_render.RUNNER:
+            # A music video's shots have their own models, and don't need the Celery workers.
+            return _batch_response(payload.project_id, music_video_render.retry_failed(payload.project_id, batch_id))
         failed_jobs = _rows(supabase.table("generation_jobs").select("id").eq("batch_id", batch_id).eq(
             "status", "failed"
         ).execute())
@@ -452,6 +472,8 @@ def retry_failed_shot_videos(batch_id: str, payload: RetryFailedShotVideosReques
         for job_id in failed_ids:
             submit_shot_video.delay(job_id)
         return _batch_response(payload.project_id, batch_id)
+    except SongBusyError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     except Exception as error:

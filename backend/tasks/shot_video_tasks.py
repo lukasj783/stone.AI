@@ -7,9 +7,11 @@ from core.provider_errors import describe_error
 from core.supabase_client import require_supabase_client
 from core.supabase_records import as_record, as_records
 from services.wavespeed_service import (
+    UnconfirmedSubmissionError,
     WaveSpeedServiceError,
-    get_seedance_shot_video_result,
-    store_seedance_shot_video,
+    _download_file_bytes,
+    get_prediction_result,
+    store_shot_video,
     submit_seedance_shot_video,
 )
 
@@ -30,7 +32,7 @@ def _update_batch(batch_id: str) -> None:
     if statuses and completed + failed == len(statuses):
         status = "complete" if not failed else ("failed" if not completed else "complete")
         completed_at = datetime.now(UTC).isoformat()
-    elif any(status == "in_progress" for status in statuses):
+    elif any(status == "running" for status in statuses):
         status = "running"
         completed_at = None
     else:
@@ -101,7 +103,7 @@ def submit_shot_video(self: Any, job_id: str) -> None:
             generate_audio=generate_audio,
         )
         supabase.table("generation_jobs").update({
-            "status": "in_progress",
+            "status": "running",
             "provider_prediction_id": prediction_id,
             "provider_result_url": result_url,
             "attempt_count": int(job.get("attempt_count") or 0) + 1,
@@ -109,6 +111,8 @@ def submit_shot_video(self: Any, job_id: str) -> None:
         }).eq("id", job_id).execute()
         _update_batch(batch_id)
         poll_shot_video.apply_async(args=[job_id], countdown=get_settings().shot_video_poll_seconds)
+    except UnconfirmedSubmissionError as error:
+        _mark_failed(job_id, batch_id, str(error))
     except WaveSpeedServiceError as error:
         raise self.retry(exc=error, countdown=10)
 
@@ -129,14 +133,14 @@ def poll_shot_video(self: Any, job_id: str) -> None:
         _mark_failed(job_id, batch_id, "Shot video prediction was not submitted")
         return
     try:
-        result = get_seedance_shot_video_result(result_url)
+        result = get_prediction_result(result_url)
     except WaveSpeedServiceError as error:
         raise self.retry(exc=error, countdown=get_settings().shot_video_poll_seconds)
 
     status = str(result.get("status") or "").lower()
     if status in {"created", "processing"}:
         supabase.table("generation_jobs").update({
-            "status": "in_progress",
+            "status": "running",
             "next_poll_at": (datetime.now(UTC) + timedelta(seconds=get_settings().shot_video_poll_seconds)).isoformat(),
         }).eq("id", job_id).execute()
         raise self.retry(countdown=get_settings().shot_video_poll_seconds)
@@ -162,7 +166,7 @@ def poll_shot_video(self: Any, job_id: str) -> None:
     )
     if not existing:
         try:
-            video_url, storage_path = store_seedance_shot_video(output_url, project_id, shot_id, batch_id)
+            video_url, storage_path = store_shot_video(_download_file_bytes(output_url), project_id, shot_id, batch_id)
             inserted = as_records(supabase.table("assets").insert({
                 "project_id": project_id, "type": "video", "source": "generation",
                 "name": f"Shot video {shot_id}", "url": video_url,

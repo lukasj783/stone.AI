@@ -1,4 +1,4 @@
-"""Turn failures from paid AI providers (Replicate, WaveSpeed, ElevenLabs) into clear API errors.
+"""Turn failures from paid AI providers (Replicate, WaveSpeed, ElevenLabs, Google) into clear API errors.
 
 Routes usually wrap any failure as ``HTTPException(500, f"<action> failed: {error}") from error``,
 which would show people raw provider text such as "Client error '402 Payment Required' for url
@@ -46,6 +46,7 @@ PROVIDERS = (
         credit_codes=frozenset({1407}), content_blocked_codes=frozenset({1200}),
     ),
     ProviderInfo("ElevenLabs", "elevenlabs.io", "https://elevenlabs.io/app/subscription", "ELEVENLABS_API_KEY"),
+    ProviderInfo("Google", "googleapis.com", "https://aistudio.google.com/billing", "GEMINI_API_KEY"),
 )
 UNKNOWN_PROVIDER = ProviderInfo(GENERIC_PROVIDER, "", None, None)
 

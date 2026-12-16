@@ -15,6 +15,9 @@ import { Outline } from '@/components/studio/workspace/Outline';
 import { StoryboardWorkspace } from '@/components/studio/workspace/StoryboardWorkspace';
 import { ShotListWorkspace } from '@/components/studio/workspace/ShotListWorkspace';
 import { Voices } from '@/components/studio/workspace/Voices';
+import { ShotPlanView } from '@/components/studio/music/ShotPlanView';
+import { SongView } from '@/components/studio/music/SongView';
+import { VideoClipsView } from '@/components/studio/music/VideoClipsView';
 import { ProjectsGallery } from '@/components/studio/workspace/ProjectsGallery';
 import { TimelineEditor } from '@/components/editor/TimelineEditor';
 import DeleteConfirmationModal from '@/components/ui/DeleteConfirmationModal';
@@ -22,11 +25,12 @@ import { generateSceneStoryboard } from '@/lib/api/image-generation';
 import { useProject } from '@/lib/useProject';
 import {
   isNarrativeVideoType,
+  resolveVideoType,
   type StudioVideoTypeId,
 } from '@/lib/studioVideoTypes';
 
 /** Workspace views another page may open directly with ?view=. */
-const DEEP_LINK_VIEWS = new Set(['voices', 'timeline']);
+const DEEP_LINK_VIEWS = new Set(['voices', 'timeline', 'song', 'shot_plan', 'video_clips']);
 
 export default function StudioPage() {
   const {
@@ -52,6 +56,7 @@ export default function StudioPage() {
   const [isDeletingProject, setIsDeletingProject] = useState(false);
 
   const isNarrativeProject = isNarrativeVideoType(projectVideoType);
+  const isMusicVideo = resolveVideoType(projectVideoType) === 'music_video';
 
   // Restore the most recent studio project. No project is auto-created anymore —
   // the user names their first movie idea instead.
@@ -103,7 +108,7 @@ export default function StudioPage() {
         setSelectedStoryboardSceneId(null);
         await listStudioProjects();
         setIsProjectReady(true);
-        setActiveView('idea');
+        setActiveView(videoType === 'music_video' ? 'song' : 'idea');
       } finally {
         setIsCreatingProject(false);
       }
@@ -175,6 +180,16 @@ export default function StudioPage() {
     setSelectedStoryboardSceneId(sceneId);
     setActiveView('storyboards');
   };
+
+  const renderUnknownView = () => (
+    <div className="p-8 flex flex-col items-center justify-center h-full text-zinc-500">
+      <div className="w-16 h-16 mb-4 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/50 flex items-center justify-center">
+         <span className="text-2xl font-mono opacity-50">?</span>
+      </div>
+      <p>Select a view from the sidebar</p>
+      <p className="text-xs mt-2">Currently selected: {activeView}</p>
+    </div>
+  );
 
   const renderWorkspace = () => {
     if (!isProjectReady) {
@@ -287,6 +302,7 @@ export default function StudioPage() {
             sceneId={selectedStoryboardSceneId}
             onBackToScenes={() => setActiveView('scenes')}
             onSelectScene={(newSceneId) => setSelectedStoryboardSceneId(newSceneId)}
+            onOpenVideoClips={() => setActiveView('video_clips')}
           />
         );
       case 'shot_list':
@@ -302,18 +318,17 @@ export default function StudioPage() {
         );
       case 'voices':
         return <Voices projectId={projectId} />;
+      case 'song':
+        return <SongView projectId={projectId} onContinue={() => setActiveView('shot_plan')} />;
+      case 'shot_plan':
+        return <ShotPlanView projectId={projectId} onNavigate={setActiveView} />;
+      case 'video_clips':
+        if (isMusicVideo) return <VideoClipsView projectId={projectId} onNavigate={setActiveView} />;
+        return renderUnknownView();
       case 'timeline':
         return <TimelineEditor projectId={projectId} projectName={projectName} videoType={projectVideoType} />;
       default:
-        return (
-          <div className="p-8 flex flex-col items-center justify-center h-full text-zinc-500">
-            <div className="w-16 h-16 mb-4 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/50 flex items-center justify-center">
-               <span className="text-2xl font-mono opacity-50">?</span>
-            </div>
-            <p>Select a view from the sidebar</p>
-            <p className="text-xs mt-2">Currently selected: {activeView}</p>
-          </div>
-        );
+        return renderUnknownView();
     }
   };
 

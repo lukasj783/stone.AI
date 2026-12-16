@@ -9,4 +9,6 @@ requests
 wavespeed
 python-multipart
 Pillow
+numpy
+google-genai>=3.9
 celery[redis]

@@ -22,6 +22,10 @@ DEFAULT_ELEVENLABS_MODEL = "eleven_v4"
 DEFAULT_ELEVENLABS_OUTPUT_FORMAT = "mp3_44100_128"
 # Voice Design (text description -> new voice); the v3 design model is the newest.
 DEFAULT_ELEVENLABS_DESIGN_MODEL = "eleven_ttv_v3"
+# Speech to text with word times, used to time a song's lyrics.
+DEFAULT_ELEVENLABS_STT_MODEL = "scribe_v2"
+# Listens to a music video's song and proposes the video. Runs on Google's API, not Replicate.
+DEFAULT_MUSIC_DIRECTOR_MODEL = "gemini-4-neon"
 
 
 @dataclass
@@ -38,6 +42,9 @@ class Settings:
     elevenlabs_model: str = DEFAULT_ELEVENLABS_MODEL
     elevenlabs_output_format: str = DEFAULT_ELEVENLABS_OUTPUT_FORMAT
     elevenlabs_design_model: str = DEFAULT_ELEVENLABS_DESIGN_MODEL
+    elevenlabs_stt_model: str = DEFAULT_ELEVENLABS_STT_MODEL
+    gemini_api_key: str | None = None
+    music_director_model: str = DEFAULT_MUSIC_DIRECTOR_MODEL
     # Parallel TTS requests per scene; ElevenLabs caps concurrency by plan.
     elevenlabs_max_concurrency: int = 2
     audio_storage_bucket: str = "output-audio"
@@ -116,6 +123,9 @@ def get_settings() -> Settings:
         elevenlabs_model=_clean(os.getenv("ELEVENLABS_MODEL")) or DEFAULT_ELEVENLABS_MODEL,
         elevenlabs_output_format=_clean(os.getenv("ELEVENLABS_OUTPUT_FORMAT")) or DEFAULT_ELEVENLABS_OUTPUT_FORMAT,
         elevenlabs_design_model=_clean(os.getenv("ELEVENLABS_DESIGN_MODEL")) or DEFAULT_ELEVENLABS_DESIGN_MODEL,
+        elevenlabs_stt_model=_clean(os.getenv("ELEVENLABS_STT_MODEL")) or DEFAULT_ELEVENLABS_STT_MODEL,
+        gemini_api_key=_clean(os.getenv("GEMINI_API_KEY")),
+        music_director_model=_clean(os.getenv("MUSIC_DIRECTOR_MODEL")) or DEFAULT_MUSIC_DIRECTOR_MODEL,
         elevenlabs_max_concurrency=max(1, int(os.getenv("ELEVENLABS_MAX_CONCURRENCY", "2"))),
         audio_storage_bucket=_clean(os.getenv("AUDIO_STORAGE_BUCKET")) or "output-audio",
         storyboard_fallback=_parse_switch(os.getenv("STORYBOARD_FALLBACK"), True),

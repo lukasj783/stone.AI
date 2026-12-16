@@ -30,6 +30,8 @@ interface StoryboardWorkspaceProps {
   sceneId: string | null;
   onBackToScenes: () => void;
   onSelectScene?: (id: string) => void;
+  /** Where the shots of a song are rendered, each with the model that fits it. */
+  onOpenVideoClips?: () => void;
 }
 
 interface SceneRecord {
@@ -47,7 +49,7 @@ interface ShotRecord {
   prompt?: string | null;
   status: string;
   sort_order: number;
-  metadata?: { characters?: StoryboardCharacterLabel[] | null } | null;
+  metadata?: { characters?: StoryboardCharacterLabel[] | null; planner?: string } | null;
 }
 
 interface EntityBadge {
@@ -89,6 +91,7 @@ export function StoryboardWorkspace({
   sceneId, 
   onBackToScenes,
   onSelectScene,
+  onOpenVideoClips,
 }: StoryboardWorkspaceProps): JSX.Element {
   const [sceneOptions, setSceneOptions] = useState<StoryboardSceneOption[]>([]);
   // Bumped after a generation so the scene picker's storyboard progress is re-read.
@@ -371,7 +374,7 @@ export function StoryboardWorkspace({
         prompt: f.prompt,
         status: f.status,
         sort_order: idx,
-        metadata: { characters: f.characters ?? [] },
+        metadata: { characters: f.characters ?? [], planner: shots.find((shot) => shot.id === f.shot_id)?.metadata?.planner },
       }));
       setShots(updatedShots);
 
@@ -465,6 +468,8 @@ export function StoryboardWorkspace({
     }
   };
 
+  // A song's shots are cut to the music and rendered on the Video Clips page.
+  const isSongScene = shots.some((shot) => shot.metadata?.planner === 'song');
   const failedFrames = shots.filter((shot) => shot.status === 'failed').length;
 
   return (
@@ -538,6 +543,15 @@ export function StoryboardWorkspace({
                 </button>
               </div>
 
+              {isSongScene ? (
+                <button
+                  type="button"
+                  onClick={onOpenVideoClips}
+                  className="flex items-center gap-1.5 rounded-md border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500"
+                >
+                  <Film className="h-3.5 w-3.5" />Turn the frames into clips
+                </button>
+              ) : (
               <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-2">
                 <select
                   value={videoDuration}
@@ -573,6 +587,7 @@ export function StoryboardWorkspace({
                   </button>
                 )}
               </div>
+              )}
 
               {/* Inline Progress Bar & Status Text */}
               {isGenerating && (

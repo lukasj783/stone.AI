@@ -1,4 +1,4 @@
-"""Thin ElevenLabs REST client: text to speech and the account's voice list.
+"""Thin ElevenLabs REST client: text to speech, speech to text and the account's voice list.
 
 Plain ``httpx`` instead of the ``elevenlabs`` SDK keeps the dependency list unchanged and
 the calls easy to mock. Endpoints (https://elevenlabs.io/docs/api-reference):
@@ -8,6 +8,7 @@ the calls easy to mock. Endpoints (https://elevenlabs.io/docs/api-reference):
 * ``POST /v1/voices/add``: Instant Voice Clone from audio samples (multipart form).
 * ``POST /v1/text-to-voice/design``: voice previews from a text description (Voice Design).
 * ``POST /v1/text-to-voice``: save the chosen preview as a voice in the account.
+* ``POST /v1/speech-to-text``: the words in a recording with their times (Scribe).
 """
 
 import base64
@@ -21,6 +22,7 @@ import httpx
 API_BASE_URL = "https://api.elevenlabs.io"
 TTS_TIMEOUT_SECONDS = 180.0
 VOICES_TIMEOUT_SECONDS = 30.0
+STT_TIMEOUT_SECONDS = 600.0
 MAX_VOICES_PAGE_SIZE = 100
 
 
@@ -117,6 +119,35 @@ def synthesize_speech(
     if not response.content:
         raise ElevenLabsError("ElevenLabs returned no audio")
     return response.content
+
+
+def transcribe_audio(
+    *,
+    api_key: str,
+    content: bytes,
+    filename: str,
+    model_id: str,
+    language_code: str | None = None,
+    client: httpx.Client | None = None,
+) -> Any:
+    """The transcript of a recording: ``words`` is ``[{text, start, end, type}]``."""
+    data = {"model_id": model_id, "timestamps_granularity": "word", "tag_audio_events": "false"}
+    if language_code:
+        data["language_code"] = language_code
+    request = dict(
+        url=f"{API_BASE_URL}/v1/speech-to-text",
+        headers=_headers(api_key),
+        data=data,
+        files={"file": (filename, content)},
+        timeout=STT_TIMEOUT_SECONDS,
+    )
+    try:
+        response = client.post(**request) if client else httpx.post(**request)
+    except httpx.HTTPError as error:
+        raise ElevenLabsError(f"Could not reach ElevenLabs: {error}") from error
+    if response.status_code >= 400:
+        raise ElevenLabsError(_error_message(response), response.status_code)
+    return response.json()
 
 
 def clone_voice(

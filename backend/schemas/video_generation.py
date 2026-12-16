@@ -185,6 +185,9 @@ class ShotTimelineClip(BaseModel):
     duration: float
     # "Scene 2 · Shot 3", for the timeline and asset names.
     label: str
+    # A shot cut to a song: it belongs at ``start_time``, and ``duration`` may be shorter than its file.
+    in_song: bool = False
+    source_duration: float | None = None
 
 
 class ShotTimelineResponse(BaseModel):

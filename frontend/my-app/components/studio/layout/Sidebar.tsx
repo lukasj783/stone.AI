@@ -3,12 +3,12 @@
 import {
   Lightbulb, List, FileText, Clapperboard, 
   Users, MountainSnow, Box, LayoutGrid, 
-  ListVideo, Mic2, Music, Sparkles, 
+  ListVideo, ListMusic, Mic2, Music, Sparkles, 
   Video, Mic, MonitorPlay, Scissors, 
   Type, PlaySquare, Film, UploadCloud, FolderOpen
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { isNarrativeVideoType } from '@/lib/studioVideoTypes';
+import { isNarrativeVideoType, resolveVideoType } from '@/lib/studioVideoTypes';
 
 const NAVIGATION = [
   {
@@ -16,6 +16,8 @@ const NAVIGATION = [
     items: [
       { id: 'dashboard', label: 'Project Dashboard', icon: Film },
       { id: 'projects', label: 'All Movie Ideas', icon: FolderOpen },
+      { id: 'song', label: 'Song', icon: Music },
+      { id: 'shot_plan', label: 'Shot Plan', icon: ListMusic },
       { id: 'idea', label: 'Idea', icon: Lightbulb },
       { id: 'outline', label: 'Outline', icon: List },
       { id: 'script', label: 'Script', icon: FileText },
@@ -78,10 +80,19 @@ interface SidebarProps {
 
 export function StudioSidebar({ activeView, onNavigate, videoType }: SidebarProps) {
   const isNarrative = isNarrativeVideoType(videoType ?? null);
+  const isMusicVideo = resolveVideoType(videoType) === 'music_video';
   const navigation = NAVIGATION.map((section) => ({
     ...section,
     items: section.items
-      .filter((item) => (item.id === 'outline' ? isNarrative : true))
+      .filter((item) => {
+        if (item.id === 'outline') return isNarrative;
+        // A music video is built from its song, so the Song page replaces background music.
+        if (item.id === 'song' || item.id === 'shot_plan') return isMusicVideo;
+        if (item.id === 'music') return !isMusicVideo;
+        // Video Clips does a music video's lip sync.
+        if (item.id === 'lip_sync') return !isMusicVideo;
+        return true;
+      })
       .map((item) => {
         if (item.id === 'idea') return { ...item, label: isNarrative ? 'Idea' : 'Brief' };
         if (item.id === 'projects') return { ...item, label: 'All Projects' };

@@ -59,6 +59,8 @@ DEFAULT_MAX_ACTION_FRAMES = 24
 DEFAULT_MAX_SHOTS = 36
 SHOT_PLANNER_LLM = "llm"
 SHOT_PLANNER_DETERMINISTIC = "deterministic"
+# Shots cut to a song (services/music_video_storyboard.py): never planned again here.
+PLANNER_SONG = "song"
 DEFAULT_MAX_REFERENCE_IMAGES = 10
 
 ACTION_BLOCK_TYPE = "action"
@@ -1118,6 +1120,31 @@ def _attach_importance_tiers(
         logger.warning("Could not rank storyboard environment and props: %s", error)
 
 
+def load_environment(project_id: str, location: str, *, borrow: bool = True) -> dict[str, Any] | None:
+    """The project's environment with this name, with its reference images.
+
+    With ``borrow``, a location that has none uses the project's first environment for its
+    images only: its words must not describe another place.
+    """
+    supabase = require_supabase_client()
+    environments = _rows(supabase.table("environments").select(
+        "id, name, description, primary_asset_id, metadata"
+    ).eq("project_id", project_id).execute())
+    wanted = location.strip().upper()
+    named = next((e for e in environments if str(e.get("name") or "").strip().upper() == wanted), None)
+    environment = named or (environments[0] if borrow and environments else None)
+    if environment is None:
+        return None
+    gallery = _entity_galleries(supabase, project_id, "environment", [environment]).get(environment["id"], [])
+    return {
+        **environment,
+        "description": environment.get("description") if named else None,
+        "image_url": gallery[0]["url"] if gallery else None,
+        "references": gallery,
+        "profile_text": describe_environment_details(environment) if named else "",
+    }
+
+
 def _gather_scene_linked_entities(
     project_id: str, scene_id: str, blocks: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None, list[dict[str, Any]]]:
@@ -1172,30 +1199,10 @@ def _gather_scene_linked_entities(
             })
 
     # 2. Environment
-    environment_out: dict[str, Any] | None = None
-    env_res = supabase.table("environments").select(
-        "id, name, description, primary_asset_id, metadata"
-    ).eq("project_id", project_id).execute()
-    all_envs = _rows(env_res)
-    if all_envs:
-        scene_info = _maybe_single_data(
-            supabase.table("scenes").select("location").eq("id", scene_id).maybe_single().execute()
-        )
-        loc_name = str(scene_info.get("location") or "").strip().upper()
-        named_env = next((e for e in all_envs if str(e.get("name") or "").strip().upper() == loc_name), None)
-        matched_env = named_env or all_envs[0]
-        if matched_env:
-            galleries = _entity_galleries(supabase, project_id, "environment", [matched_env])
-            gallery = galleries.get(matched_env["id"], [])
-            environment_out = {
-                **matched_env,
-                "image_url": gallery[0]["url"] if gallery else None,
-                "references": gallery,
-                "profile_text": describe_environment_details(matched_env) if named_env else "",
-            }
-            if not named_env:
-                # Another place, borrowed only for its images: its words must not describe this scene.
-                environment_out["description"] = None
+    scene_info = _maybe_single_data(
+        supabase.table("scenes").select("location").eq("id", scene_id).maybe_single().execute()
+    )
+    environment_out = load_environment(project_id, str(scene_info.get("location") or ""))
 
     # 3. Objects / Props
     objects_out: list[dict[str, Any]] = []
@@ -1272,6 +1279,19 @@ def _shot_ids_with_storyboard_image(project_id: str, shot_ids: list[str]) -> set
     return {str(link["target_id"]) for link in _rows(links)}
 
 
+def _storyboard_image_urls(project_id: str, shot_ids: list[str]) -> dict[str, str]:
+    """Each shot's frame, by shot id."""
+    supabase = require_supabase_client()
+    links = _rows(supabase.table("asset_links").select("target_id, asset_id").eq("project_id", project_id).eq(
+        "target_type", "shot"
+    ).eq("role", "storyboard").in_("target_id", shot_ids).execute())
+    if not links:
+        return {}
+    assets = _rows(supabase.table("assets").select("id, url").in_("id", [link["asset_id"] for link in links]).execute())
+    urls = {asset["id"]: asset["url"] for asset in assets}
+    return {str(link["target_id"]): urls[link["asset_id"]] for link in links if link["asset_id"] in urls}
+
+
 def _start_scene_job(
     project_id: str,
     scene_id: str,
@@ -1342,6 +1362,20 @@ def prepare_scene_storyboard(
         raise ValueError(
             f"Storyboards are made per {type_config.leaf_unit.label.lower()}; "
             f"pick a {type_config.leaf_unit.label.lower()} instead of a {scene.get('unit_type')}"
+        )
+    song_shots = [
+        shot for shot in _rows(supabase.table("shots").select(
+            "id, project_id, scene_id, shot_number, description, camera_angle, camera_motion, prompt, status, sort_order, metadata"
+        ).eq("project_id", project_id).eq("scene_id", scene_id).order("sort_order").execute())
+        if (shot.get("metadata") or {}).get("planner") == PLANNER_SONG
+    ]
+    if song_shots:
+        from services.music_video_storyboard import prepare_song_storyboard  # it builds on this module
+
+        return prepare_song_storyboard(
+            project_id, scene, song_shots,
+            redo_all=force_regenerate and not reuse_matching_shots,
+            provider=provider, model=model, job_id=job_id, storyboard_batch_id=storyboard_batch_id,
         )
     vocabulary = storyboard_vocabulary(type_config)
 
@@ -1566,6 +1600,12 @@ def generate_scene_storyboard(
                 results.append((shot, None, str(error)))
 
     response_frames: list[StoryboardFrame] = []
+    # Frames that were already there are part of the storyboard too.
+    drawn = {shot["id"] for shot, _, _ in results}
+    finished = [shot for shot in prepared.shots if shot["id"] not in drawn]
+    if finished:
+        urls = _storyboard_image_urls(project_id, [str(shot["id"]) for shot in finished])
+        results.extend((shot, urls.get(str(shot["id"])), None) for shot in finished)
     for shot, image_url, generation_error in sorted(results, key=lambda result: result[0].get("sort_order") or 0):
         if generation_error or not image_url:
             response_frames.append(_frame_response({**shot, "status": "failed"}, error=generation_error))
