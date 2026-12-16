@@ -239,6 +239,49 @@ export const DEFAULT_BASE_IMAGE_SETTINGS: BaseImageSettings = {
 
 export type TimelineTrackType = 'video' | 'audio' | 'text' | 'image' | 'caption';
 
+/**
+ * What a track is for. Roles drive the mix: music tracks are lowered while a dialogue or
+ * voiceover clip plays; the song of a music video never is.
+ */
+export type TrackRole =
+  | 'main'
+  | 'performance'
+  | 'broll'
+  | 'overlay'
+  | 'captions'
+  | 'song'
+  | 'dialogue'
+  | 'narration'
+  | 'voiceover'
+  | 'music'
+  | 'sfx';
+
+/** The kind of video the timeline is set up for; see lib/workspace/timeline-formats.ts. */
+export type TimelineFormat =
+  | 'custom'
+  | 'feature-film'
+  | 'short-film'
+  | 'music-video'
+  | 'documentary'
+  | 'ad'
+  | 'explainer'
+  | 'educational';
+
+export type TimelineAspectRatio = '9:16' | '16:9' | '1:1';
+
+export type TimelineMarkerKind = 'marker' | 'beat' | 'section' | 'scene' | 'chapter' | 'hook' | 'cta';
+
+/** What the ruler shows and clips snap to: bars and beats, or HH:MM:SS:FF timecode and frames. */
+export type TimelineGridMode = 'beats' | 'timecode';
+
+/** A named point on the timeline: a note, a beat, a song section (Verse, Chorus), a scene, a lesson's chapter, an ad's Hook or CTA. */
+export interface TimelineMarker {
+  id: string;
+  time: number;
+  label: string;
+  kind: TimelineMarkerKind;
+}
+
 export interface TimelineElement {
   id: string;
   assetId: string;
@@ -258,12 +301,18 @@ export interface TimelineElement {
   fadeOut: number;        // seconds
   opacity: number;        // 0–100
   locked: boolean;
+  /**
+   * Clips sharing a link id move, cut, trim and delete together, such as a dialogue clip's
+   * picture and its detached sound.
+   */
+  linkId?: string;
 }
 
 export interface TimelineTrack {
   id: string;
   type: TimelineTrackType;
   label: string;
+  role?: TrackRole;
   elements: TimelineElement[];
   muted: boolean;
   solo: boolean;
@@ -287,6 +336,26 @@ export interface TimelineState {
   loopEnd: number | null;
   /** Shot List timeline items already taken onto this timeline (see mergeShotClips). */
   importedTimelineItemIds?: string[];
+  /** Named points; none when not given. */
+  markers?: TimelineMarker[];
+  /** Song tempo; when set, a beat grid shows and clips snap to beats. */
+  bpm?: number | null;
+  /** Where the first beat falls, in seconds. */
+  beatOffset?: number;
+  /** The preview's shape; 9:16 when not given. */
+  aspectRatio?: TimelineAspectRatio;
+  format?: TimelineFormat;
+  /** A runtime the video must fit, such as an ad's 30 s; shown as a line on the timeline. */
+  runtimeLimit?: number | null;
+  /** Timecode when not given. */
+  gridMode?: TimelineGridMode;
+  /** Frames per second for timecode and frame snapping; 30 when not given. */
+  fps?: number;
+  /**
+   * Ripple on: trimming, deleting or duplicating a clip pulls or pushes the clips after it on
+   * its track. Off: nothing else moves, and a dropped clip overwrites what it lands on.
+   */
+  ripple?: boolean;
 }
 
 export interface ExportConfig {

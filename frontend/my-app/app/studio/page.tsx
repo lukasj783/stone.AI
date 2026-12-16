@@ -303,7 +303,7 @@ export default function StudioPage() {
       case 'voices':
         return <Voices projectId={projectId} />;
       case 'timeline':
-        return <TimelineEditor projectId={projectId} projectName={projectName} />;
+        return <TimelineEditor projectId={projectId} projectName={projectName} videoType={projectVideoType} />;
       default:
         return (
           <div className="p-8 flex flex-col items-center justify-center h-full text-zinc-500">

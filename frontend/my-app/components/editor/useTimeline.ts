@@ -1,75 +1,103 @@
-import { useState, useCallback } from 'react';
-import { TimelineState, TimelineElement, } from '@/lib/types/layers.types';
-import { INITIAL_TIMELINE_STATE } from '@/lib/types/layers.types';
-import { generateId } from './utils';
-import { isFinitePositiveNumber } from './mediaUtils';
-import { UploadedAsset } from './types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { INITIAL_TIMELINE_STATE, type TimelineElement, type TimelineState } from '@/lib/types/layers.types';
+import { clampMediaElementDuration, isFinitePositiveNumber } from './mediaUtils';
+import type { UploadedAsset } from './types';
+import {
+  acceptsAsset,
+  detachAudio as detachIn,
+  duplicateElement as duplicateIn,
+  editOf,
+  newId,
+  removeElement as removeIn,
+  restoreEdit,
+  splitElementAt,
+  unlinkElement,
+  withDuration,
+  type TimelineEdit,
+} from '@/lib/workspace/timeline-edit';
 
+/** How many edits undo goes back. */
+const HISTORY_LIMIT = 50;
+
+/**
+ * The timeline's state and its edits, with undo and redo.
+ *
+ * `edit` records one undo step and applies a change. A drag records one step when it starts
+ * (`beginEdit`) and then moves with `edit(..., { record: false })`, so a whole drag undoes in
+ * one go. `setTl` changes the state without recording, for the playhead, zoom and tool.
+ */
 export function useTimeline() {
   const [tl, setTl] = useState<TimelineState>(INITIAL_TIMELINE_STATE);
-  const [history, setHistory] = useState<TimelineState[]>([]);
-  const [historyIndex, setHistoryIndex] = useState(-1);
+  const past = useRef<TimelineEdit[]>([]);
+  const future = useRef<TimelineEdit[]>([]);
+  // The history lives in refs; its sizes are state, for canUndo and canRedo.
+  const [steps, setSteps] = useState({ back: 0, forward: 0 });
+  const historyChanged = useCallback(() => setSteps({ back: past.current.length, forward: future.current.length }), []);
+  const current = useRef(tl);
+  useEffect(() => {
+    current.current = tl;
+  }, [tl]);
 
-  const pushHistory = useCallback((state: TimelineState) => {
-    setHistory((prev) => {
-      const newHistory = prev.slice(0, historyIndex + 1);
-      newHistory.push(state);
-      if (newHistory.length > 50) newHistory.shift(); // Bound history to 50
-      return newHistory;
-    });
-    setHistoryIndex((prev) => Math.min(prev + 1, 49));
-  }, [historyIndex]);
+  const beginEdit = useCallback(() => {
+    past.current = [...past.current, editOf(current.current)].slice(-HISTORY_LIMIT);
+    future.current = [];
+    historyChanged();
+  }, [historyChanged]);
 
-  const recalcDuration = (state: TimelineState): TimelineState => {
-    const MIN_DURATION = 60;
-    let maxEnd = MIN_DURATION;
-    for (const track of state.tracks) {
-      for (const el of track.elements) {
-        const end = el.startTime + el.duration;
-        if (end > maxEnd) maxEnd = end;
-      }
-    }
-    const newDuration = Math.max(MIN_DURATION, Math.ceil((maxEnd + 10) / 10) * 10);
-    return { ...state, totalDuration: newDuration };
-  };
-
-  const updateTl = useCallback((updater: (prev: TimelineState) => TimelineState) => {
+  const edit = useCallback((change: (prev: TimelineState) => TimelineState, { record = true }: { record?: boolean } = {}) => {
+    if (record) beginEdit();
     setTl((prev) => {
-      pushHistory(prev);
-      const updated = updater(prev);
-      return recalcDuration(updated);
+      const next = change(prev);
+      return next === prev ? prev : withDuration(next);
     });
-  }, [pushHistory]);
+  }, [beginEdit]);
+
+  /** Forgets the history, as when another project's timeline is loaded. */
+  const resetHistory = useCallback(() => {
+    past.current = [];
+    future.current = [];
+    historyChanged();
+  }, [historyChanged]);
 
   const undo = useCallback(() => {
-    if (historyIndex < 0) return;
-    const prevState = history[historyIndex];
-    setTl(prevState);
-    setHistoryIndex((prev) => prev - 1);
-  }, [history, historyIndex]);
+    const previous = past.current.at(-1);
+    if (!previous) return;
+    past.current = past.current.slice(0, -1);
+    future.current = [...future.current, editOf(current.current)];
+    historyChanged();
+    setTl((prev) => restoreEdit(prev, previous));
+  }, [historyChanged]);
 
   const redo = useCallback(() => {
-    if (historyIndex + 1 >= history.length) return;
-    const nextState = history[historyIndex + 1];
-    setTl(nextState);
-    setHistoryIndex((prev) => prev + 1);
-  }, [history, historyIndex]);
+    const next = future.current.at(-1);
+    if (!next) return;
+    future.current = future.current.slice(0, -1);
+    past.current = [...past.current, editOf(current.current)];
+    historyChanged();
+    setTl((prev) => restoreEdit(prev, next));
+  }, [historyChanged]);
 
+  /**
+   * Puts an asset on a track at `startTime`, or after its last clip. A locked track still takes
+   * new clips (its lock guards the ones on it), so a music video's song can go on its Song track.
+   * Nothing when the track does not take the asset.
+   */
   const addElementToTrack = useCallback((trackId: string, asset: UploadedAsset, startTime?: number) => {
-    updateTl((prev) => ({
+    const track = current.current.tracks.find((t) => t.id === trackId);
+    if (!track || !acceptsAsset(track, asset.type)) return;
+    edit((prev) => ({
       ...prev,
-      tracks: prev.tracks.map((track) => {
-        if (track.id !== trackId) return track;
-        const usedEnd = track.elements.reduce((max, el) => Math.max(max, el.startTime + el.duration), 0);
-        const pos = startTime ?? usedEnd;
-        const newElement: TimelineElement = {
-          id: generateId(),
+      tracks: prev.tracks.map((t) => {
+        if (t.id !== trackId) return t;
+        const usedEnd = t.elements.reduce((max, el) => Math.max(max, el.startTime + el.duration), 0);
+        const element: TimelineElement = {
+          id: newId('clip'),
           assetId: asset.id,
           assetUrl: asset.url,
           assetName: asset.name,
           assetType: asset.type,
           sourceDuration: isFinitePositiveNumber(asset.duration) ? asset.duration : undefined,
-          startTime: pos,
+          startTime: startTime ?? usedEnd,
           duration: asset.duration ?? (asset.type === 'audio' ? 10 : 5),
           trimStart: 0,
           trimEnd: 0,
@@ -81,67 +109,53 @@ export function useTimeline() {
           locked: false,
           textContent: asset.textContent,
         };
-        return { ...track, elements: [...track.elements, newElement] };
+        return { ...t, elements: [...t.elements, element] };
       }),
     }));
-  }, [updateTl]);
+  }, [edit]);
 
-  const removeElement = useCallback((elementId: string) => {
-    updateTl((prev) => ({
+  const removeElement = useCallback((elementId: string) => edit((prev) => removeIn(prev, elementId)), [edit]);
+
+  /** Cuts the clip at `time`, or at the playhead. */
+  const splitElement = useCallback((elementId: string, time?: number) => {
+    edit((prev) => splitElementAt(prev, elementId, time ?? prev.currentTime));
+  }, [edit]);
+
+  const duplicateElement = useCallback((elementId: string) => edit((prev) => duplicateIn(prev, elementId)), [edit]);
+
+  /** Splits a video clip's sound onto an audio track, linked to the picture. */
+  const detachAudio = useCallback((elementId: string) => edit((prev) => detachIn(prev, elementId)), [edit]);
+
+  /** Lets a clip's linked parts move on their own. */
+  const unlinkClip = useCallback((elementId: string) => edit((prev) => unlinkElement(prev, elementId)), [edit]);
+
+  /** Changes a clip; a video or audio clip is kept within its source's length. */
+  const updateElement = useCallback((elementId: string, updates: Partial<TimelineElement>, options?: { record?: boolean }) => {
+    edit((prev) => ({
       ...prev,
       tracks: prev.tracks.map((track) => ({
         ...track,
-        elements: track.elements.filter((el) => el.id !== elementId),
+        elements: track.elements.map((el) => (el.id === elementId ? clampMediaElementDuration({ ...el, ...updates }) : el)),
       })),
-      selectedElementId: prev.selectedElementId === elementId ? null : prev.selectedElementId,
-    }));
-  }, [updateTl]);
-
-  const splitElement = useCallback((elementId: string) => {
-    updateTl((prev) => {
-      const newTracks = prev.tracks.map((track) => {
-        const elIndex = track.elements.findIndex((el) => el.id === elementId);
-        if (elIndex === -1) return track;
-        const el = track.elements[elIndex];
-        const splitPoint = prev.currentTime;
-        if (splitPoint <= el.startTime || splitPoint >= el.startTime + el.duration) return track;
-        const first = { ...el, id: generateId(), duration: splitPoint - el.startTime };
-        const second = { ...el, id: generateId(), startTime: splitPoint, duration: el.startTime + el.duration - splitPoint, trimStart: 0 };
-        const newElements = [...track.elements];
-        newElements.splice(elIndex, 1, first, second);
-        return { ...track, elements: newElements };
-      });
-      return { ...prev, tracks: newTracks };
-    });
-  }, [updateTl]);
-
-  const updateElement = useCallback((elementId: string, updates: Partial<TimelineElement>) => {
-    updateTl((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((track) => ({
-        ...track,
-        elements: track.elements.map((el) =>
-          el.id === elementId ? { ...el, ...updates } : el
-        ),
-      })),
-    }));
-  }, [updateTl]);
-
-  const setTimelineState = (newState: TimelineState) => setTl(newState);
+    }), options);
+  }, [edit]);
 
   return {
     tl,
     setTl,
-    historyIndex,
-    canUndo: historyIndex >= 0,
-    canRedo: historyIndex + 1 < history.length,
+    canUndo: steps.back > 0,
+    canRedo: steps.forward > 0,
     undo,
     redo,
+    edit,
+    beginEdit,
+    resetHistory,
     addElementToTrack,
     removeElement,
     splitElement,
+    duplicateElement,
+    detachAudio,
+    unlinkClip,
     updateElement,
-    updateTl,
-    setTimelineState
   };
 }
